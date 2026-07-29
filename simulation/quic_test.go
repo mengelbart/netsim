@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/codel"
 	"github.com/mengelbart/netsim/delay"
 	"github.com/mengelbart/netsim/internal/quic"
 	"github.com/mengelbart/netsim/ratelimit"
@@ -29,6 +30,15 @@ func pathFactoryFunc(owd time.Duration, bandwidth float64, burst, queueSize int,
 			nodes = append(nodes, netsim.NewQueueNode(delay.NewQueue(owd)))
 		}
 		return nodes
+	}
+}
+
+func codelPathFactoryFunc(owd time.Duration, bandwidth float64, burst, queueSize int, opts ...codel.Option) pathFactory {
+	return func() []netsim.Node {
+		return []netsim.Node{
+			netsim.NewQueueNode(codel.NewQueue(bandwidth, burst, queueSize, opts...)),
+			netsim.NewQueueNode(delay.NewQueue(owd)),
+		}
 	}
 }
 
@@ -61,6 +71,11 @@ func TestQUIC(t *testing.T) {
 			name:     "bdp=10,headDrop=true",
 			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, true),
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, true),
+		},
+		{
+			name:     "bdp=10,codel",
+			forward:  codelPathFactoryFunc(owd, bw, 5000, 10*bdp),
+			backward: codelPathFactoryFunc(owd, bw, 5000, 10*bdp),
 		},
 	}
 	for _, tc := range cases {

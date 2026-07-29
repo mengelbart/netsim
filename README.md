@@ -2,7 +2,7 @@
 
 netsim is an in-process network simulator for Go. It connects simulated NICs
 through configurable forward and backward paths made of nodes. The
-subpackages `delay`, `ratelimit`, `loss` and `dualq` (DualPI2, L4S) provide
+subpackages `delay`, `ratelimit`, `loss`, `codel` (CoDel, RFC 8289) and `dualq` (DualPI2, L4S) provide
 node implementations. NICs hand out `PacketConn`s,
 which implement `net.PacketConn` and `net.Conn`, so protocol implementations
 such as quic-go can run over the simulated network instead of real UDP

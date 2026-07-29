@@ -60,6 +60,13 @@ func mediaScenarios() []scenario {
 			link:     constant,
 		},
 		{
+			name:     "bdp=10,codel",
+			forward:  codelPathFactoryFunc(owd, bw, 5000, 10*bdp),
+			backward: codelPathFactoryFunc(owd, bw, 5000, 10*bdp),
+			duration: 10 * time.Second,
+			link:     constant,
+		},
+		{
 			name:     "step,bdp=1,headDrop=false",
 			forward:  steppedPathFactory(owd, bw, 5000, bdp, steps),
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),

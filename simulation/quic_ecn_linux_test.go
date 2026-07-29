@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/codel"
 	"github.com/mengelbart/netsim/delay"
 	"github.com/mengelbart/netsim/dualq"
 	quicgo "github.com/quic-go/quic-go"
@@ -25,32 +26,43 @@ func TestQUICECN(t *testing.T) {
 	t.Setenv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING", "true")
 	bw := float64(5_000_000) // bit/s
 	owd := 20 * time.Millisecond
-	qlogDir := t.TempDir()
-	t.Setenv("QLOGDIR", qlogDir)
-	synctest.Test(t, func(t *testing.T) {
-		// Data flows from the right client to the left server over the
-		// backward path.
-		n := netsim.NewNet(
-			[]netsim.Node{netsim.NewQueueNode(delay.NewQueue(owd))},
-			[]netsim.Node{netsim.NewQueueNode(dualq.NewQueue(bw, 5000)), netsim.NewQueueNode(delay.NewQueue(owd))},
-		)
-		serverConn, clientConn := newConnPair(t, n)
-		server := netsim.NewOOBConn(serverConn)
-		client := netsim.NewOOBConn(clientConn)
-		runTransfer(t, server, client, clientConn.RemoteAddr(), 5*time.Second)
-		assert.NoError(t, n.Close())
-		synctest.Wait()
-	})
+	cases := []struct {
+		name  string
+		queue func() netsim.Queue
+	}{
+		{name: "dualq", queue: func() netsim.Queue { return dualq.NewQueue(bw, 5000) }},
+		{name: "codel", queue: func() netsim.Queue { return codel.NewQueue(bw, 5000, 0, codel.WithECN()) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			qlogDir := t.TempDir()
+			t.Setenv("QLOGDIR", qlogDir)
+			synctest.Test(t, func(t *testing.T) {
+				// Data flows from the right client to the left server over the
+				// backward path.
+				n := netsim.NewNet(
+					[]netsim.Node{netsim.NewQueueNode(delay.NewQueue(owd))},
+					[]netsim.Node{netsim.NewQueueNode(tc.queue()), netsim.NewQueueNode(delay.NewQueue(owd))},
+				)
+				serverConn, clientConn := newConnPair(t, n)
+				server := netsim.NewOOBConn(serverConn)
+				client := netsim.NewOOBConn(clientConn)
+				runTransfer(t, server, client, clientConn.RemoteAddr(), 5*time.Second)
+				assert.NoError(t, n.Close())
+				synctest.Wait()
+			})
 
-	for _, perspective := range []string{"server", "client"} {
-		files, err := filepath.Glob(filepath.Join(qlogDir, "*_"+perspective+".sqlog"))
-		require.NoError(t, err)
-		require.Len(t, files, 1)
-		stats := readQlogECN(t, files[0])
-		assert.True(t, stats.capable, "%s: ECN state not capable", perspective)
-		if perspective == "client" {
-			assert.Positive(t, stats.ackedCE, "client: no CE marks in received ACKs")
-		}
+			for _, perspective := range []string{"server", "client"} {
+				files, err := filepath.Glob(filepath.Join(qlogDir, "*_"+perspective+".sqlog"))
+				require.NoError(t, err)
+				require.Len(t, files, 1)
+				stats := readQlogECN(t, files[0])
+				assert.True(t, stats.capable, "%s: ECN state not capable", perspective)
+				if perspective == "client" {
+					assert.Positive(t, stats.ackedCE, "client: no CE marks in received ACKs")
+				}
+			}
+		})
 	}
 }
 
