@@ -24,6 +24,8 @@ type packetConn struct {
 	writeDeadline   time.Time
 	readDeadlineSet chan struct{} // closed and replaced when readDeadline changes
 
+	ecn ECN // codepoint for packets sent by WriteTo and Write
+
 	closed   bool
 	closedCh chan struct{}
 	onClose  func() // called once by Close without holding lock
@@ -94,12 +96,19 @@ func (p *packetConn) LocalAddr() net.Addr {
 
 // ReadFrom implements net.PacketConn.
 func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	n, addr, _, err := p.ReadFromECN(b)
+	return n, addr, err
+}
+
+// ReadFromECN is like ReadFrom but also returns the ECN codepoint of the
+// received packet.
+func (p *packetConn) ReadFromECN(b []byte) (int, net.Addr, ECN, error) {
 	pkt, err := p.readPacket()
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, ECNNonECT, err
 	}
 	n := copy(b, pkt.payload)
-	return n, pkt.info.Src, nil
+	return n, pkt.info.Src, pkt.info.ECN, nil
 }
 
 func (p *packetConn) readPacket() (packet, error) {
@@ -176,8 +185,24 @@ func (p *packetConn) SetWriteDeadline(t time.Time) error {
 	return nil
 }
 
+// SetECN sets the ECN codepoint used by WriteTo and Write.
+func (p *packetConn) SetECN(ecn ECN) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.ecn = ecn
+}
+
 // WriteTo implements net.PacketConn.
 func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	p.lock.Lock()
+	ecn := p.ecn
+	p.lock.Unlock()
+	return p.WriteToECN(b, addr, ecn)
+}
+
+// WriteToECN is like WriteTo but sends the packet with the given ECN
+// codepoint.
+func (p *packetConn) WriteToECN(b []byte, addr net.Addr, ecn ECN) (int, error) {
 	p.lock.Lock()
 	if p.closed {
 		p.lock.Unlock()
@@ -193,6 +218,6 @@ func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	return p.writer.WritePacket(slices.Clone(b), PacketInfo{
 		Src: p.localAddr,
 		Dst: addr,
-		ECN: 0,
+		ECN: ecn,
 	})
 }

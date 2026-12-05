@@ -31,6 +31,43 @@ func TestNetSim(t *testing.T) {
 	assert.Equal(t, m, n)
 }
 
+func TestNetECNRoundTrip(t *testing.T) {
+	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	defer net.Close()
+	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
+	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))
+	sender, err := leftNic.Dial("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+	receiver, err := rightNic.ListenPacket("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+
+	buf := make([]byte, 1500)
+	codepoints := []ECN{ECNNonECT, ECNECT1, ECNECT0, ECNCE}
+
+	t.Run("WriteToECN", func(t *testing.T) {
+		for _, ecn := range codepoints {
+			_, err := sender.WriteToECN([]byte("x"), sender.RemoteAddr(), ecn)
+			assert.NoError(t, err)
+			n, addr, got, err := receiver.ReadFromECN(buf)
+			assert.NoError(t, err)
+			assert.Equal(t, 1, n)
+			assert.Equal(t, sender.LocalAddr(), addr)
+			assert.Equal(t, ecn, got)
+		}
+	})
+
+	t.Run("SetECN", func(t *testing.T) {
+		for _, ecn := range codepoints {
+			sender.SetECN(ecn)
+			_, err := sender.Write([]byte("x"))
+			assert.NoError(t, err)
+			_, _, got, err := receiver.ReadFromECN(buf)
+			assert.NoError(t, err)
+			assert.Equal(t, ecn, got)
+		}
+	})
+}
+
 func TestNetCloseUnblocksReaders(t *testing.T) {
 	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
 	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
