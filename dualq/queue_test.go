@@ -3,6 +3,8 @@ package dualq
 import (
 	"testing"
 	"time"
+
+	"github.com/mengelbart/netsim"
 )
 
 func TestUpdateClampsProbability(t *testing.T) {
@@ -21,5 +23,27 @@ func TestUpdateClampsProbability(t *testing.T) {
 	}
 	if q.p_prime != 1 {
 		t.Fatalf("overloaded queue: p'=%v, want 1", q.p_prime)
+	}
+}
+
+func TestPushClassifiesByECN(t *testing.T) {
+	cases := []struct {
+		ecn netsim.ECN
+		l4s bool
+	}{
+		{netsim.ECNNonECT, false},
+		{netsim.ECNECT0, false},
+		{netsim.ECNECT1, true},
+		{netsim.ECNCE, true},
+	}
+	for _, c := range cases {
+		q := newDualPi2(1_000_000)
+		q.push(&packet{payload: make([]byte, 100), info: netsim.PacketInfo{ECN: c.ecn}})
+		if got := q.lq.len() == 1; got != c.l4s {
+			t.Errorf("ECN %v: in L queue = %v, want %v", c.ecn, got, c.l4s)
+		}
+		if q.lq.len()+q.cq.len() != 1 {
+			t.Errorf("ECN %v: packet not queued", c.ecn)
+		}
 	}
 }
