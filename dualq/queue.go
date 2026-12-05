@@ -63,7 +63,7 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 		// pi2
 		target:  target,
 		rttMax:  rttMax,
-		pCmax:   min(1.0/math.Sqrt(k), 1.0),
+		pCmax:   min(1.0/(k*k), 1.0),
 		tUpdate: tUpdate,
 		alpha:   0.1 * tUpdate.Seconds() / (rttMax.Seconds() * rttMax.Seconds()),
 		beta:    0.3 / rttMax.Seconds(),
