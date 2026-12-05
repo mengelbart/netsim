@@ -1,0 +1,68 @@
+package simulation
+
+import (
+	"net/netip"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/internal/webrtc"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestWebRTC(t *testing.T) {
+	bw := float64(1_250_000) // bit/s
+	owd := 20 * time.Millisecond
+	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
+	cases := []struct {
+		name           string
+		forward        pathFactory
+		backward       pathFactory
+		signalingDelay time.Duration
+	}{
+		{
+			name:           "bdp=1,headDrop=false",
+			forward:        pathFactoryFunc(owd, bw, 5000, bdp, false),
+			backward:       pathFactoryFunc(owd, bw, 5000, bdp, false),
+			signalingDelay: 50 * time.Millisecond,
+		},
+		{
+			name:           "bdp=10,headDrop=false",
+			forward:        pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			backward:       pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			signalingDelay: 50 * time.Millisecond,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				n := netsim.NewNet(tc.forward(), tc.backward())
+				senderConn, err := n.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1")).
+					ListenPacket("udp4", "10.0.0.1:0")
+				assert.NoError(t, err)
+				receiverConn, err := n.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.2")).
+					ListenPacket("udp4", "10.0.0.2:0")
+				assert.NoError(t, err)
+
+				senderSig, receiverSig := webrtc.NewSignalingPair(tc.signalingDelay)
+				ctx := t.Context()
+				var wg sync.WaitGroup
+				var stats webrtc.ReceiverStats
+				wg.Go(func() {
+					var err error
+					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig)
+					assert.NoError(t, err)
+				})
+				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, 10*time.Second))
+				wg.Wait()
+				assert.Greater(t, stats.Packets, 0)
+				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
+
+				assert.NoError(t, n.Close())
+				synctest.Wait()
+			})
+		})
+	}
+}
