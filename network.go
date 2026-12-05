@@ -62,18 +62,20 @@ func (n *Net) Close() error {
 	)
 }
 
+// NIC returns the NIC with the given address at loc, creating it if it does
+// not exist yet.
 func (n *Net) NIC(loc location, address netip.Addr) *NIC {
 	n.nicsLock.Lock()
 	defer n.nicsLock.Unlock()
-	var nic *NIC
-	switch loc {
-	case LeftLocation:
-		nic = NewNIC(address, n.forward)
-		n.leftNICs[address] = nic
-	case RightLocation:
-		nic = NewNIC(address, n.backward)
-		n.rightNICs[address] = nic
+	nics, writer := n.leftNICs, n.forward
+	if loc == RightLocation {
+		nics, writer = n.rightNICs, n.backward
 	}
+	if nic, ok := nics[address]; ok {
+		return nic
+	}
+	nic := NewNIC(address, writer)
+	nics[address] = nic
 	return nic
 }
 

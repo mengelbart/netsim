@@ -68,6 +68,23 @@ func TestNetECNRoundTrip(t *testing.T) {
 	})
 }
 
+func TestNetNICReturnsExisting(t *testing.T) {
+	net := NewNet([]Node{}, []Node{})
+	addr := netip.MustParseAddr("10.0.0.1")
+	left := net.NIC(LeftLocation, addr)
+	assert.Same(t, left, net.NIC(LeftLocation, addr))
+	right := net.NIC(RightLocation, addr)
+	assert.NotSame(t, left, right)
+	assert.Same(t, right, net.NIC(RightLocation, addr))
+
+	pc, err := left.ListenPacket("udp", "10.0.0.1:8080")
+	assert.NoError(t, err)
+	net.NIC(LeftLocation, addr)
+	assert.NoError(t, net.Close())
+	_, _, err = pc.ReadFrom(make([]byte, 1500))
+	assert.ErrorIs(t, err, netpkg.ErrClosed)
+}
+
 func TestNetCloseUnblocksReaders(t *testing.T) {
 	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
 	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
