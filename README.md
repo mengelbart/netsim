@@ -8,10 +8,7 @@ such as quic-go can run over the simulated network instead of real UDP
 sockets. `PacketConn` also supports sending and receiving ECN codepoints.
 
 On Linux, `NewOOBConn` wraps a `PacketConn` so that quic-go enables ECN on it
-(`quic.Transport{Conn: netsim.NewOOBConn(pc)}`). quic-go only sends ECT(0).
-`OOBConn.SetRemapECT0(true)` sends ECT(0) as ECT(1) and reports received
-ECT(1) as ECT(0), so that quic-go traffic uses the L4S queue of DualPI2.
-Enable it on both ends.
+(`quic.Transport{Conn: netsim.NewOOBConn(pc)}`).
 
 ## Usage
 

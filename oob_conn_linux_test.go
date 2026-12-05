@@ -197,32 +197,6 @@ func TestOOBConnReadBatch(t *testing.T) {
 	}
 }
 
-func TestOOBConnRemap(t *testing.T) {
-	sender, receiver := newOOBPair(t, "10.0.0.1:0", "10.0.0.2:8080")
-	sender.SetRemapECT0(true)
-	receiver.SetRemapECT0(true)
-	dst := sender.RemoteAddr().(*net.UDPAddr)
-
-	sent := map[ECN]ECN{ECNNonECT: ECNNonECT, ECNECT0: ECNECT1, ECNCE: ECNCE}
-	for in, wire := range sent {
-		_, _, err := sender.WriteMsgUDP([]byte("x"), ecnCmsg(t, false, in), dst)
-		require.NoError(t, err)
-		_, _, got, err := receiver.ReadFromECN(make([]byte, 10))
-		require.NoError(t, err)
-		assert.Equal(t, wire, got, "sent %v", in)
-	}
-
-	received := map[ECN]ECN{ECNNonECT: ECNNonECT, ECNECT1: ECNECT0, ECNECT0: ECNECT0, ECNCE: ECNCE}
-	oob := make([]byte, 64)
-	for wire, want := range received {
-		_, err := sender.WriteToECN([]byte("x"), dst, wire)
-		require.NoError(t, err)
-		_, oobn, _, _, err := receiver.ReadMsgUDP(make([]byte, 10), oob)
-		require.NoError(t, err)
-		assert.Equal(t, want, parseECNCmsg(t, oob[:oobn]), "received %v", wire)
-	}
-}
-
 func TestOOBConnReadBatchClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, receiver := newOOBPair(t, "10.0.0.1:0", "10.0.0.2:8080")

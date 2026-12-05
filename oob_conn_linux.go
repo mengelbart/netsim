@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -22,18 +21,11 @@ const ecnMask = 0x3
 // UDP_SEGMENT (GSO) control messages on write.
 type OOBConn struct {
 	*PacketConn
-	remapECT0 atomic.Bool
 }
 
 // NewOOBConn wraps pc in an OOBConn.
 func NewOOBConn(pc *PacketConn) *OOBConn {
 	return &OOBConn{PacketConn: pc}
-}
-
-// SetRemapECT0 makes the conn send ECT(0) as ECT(1) and report received
-// ECT(1) as ECT(0).
-func (c *OOBConn) SetRemapECT0(on bool) {
-	c.remapECT0.Store(on)
 }
 
 // SyscallConn returns a syscall.RawConn whose methods do nothing.
@@ -108,9 +100,6 @@ func (c *OOBConn) fillMsg(pkt packet, b, oob []byte) (n, oobn, flags int, addr *
 		flags |= unix.MSG_TRUNC
 	}
 	ecn := pkt.info.ECN
-	if ecn == ECNECT1 && c.remapECT0.Load() {
-		ecn = ECNECT0
-	}
 	var cmsg []byte
 	if addr.IP.To4() != nil {
 		cmsg = appendCmsg(nil, unix.IPPROTO_IP, unix.IP_TOS, []byte{byte(ecn)})
@@ -161,9 +150,6 @@ func (c *OOBConn) WriteMsgUDP(b, oob []byte, addr *net.UDPAddr) (n, oobn int, er
 			segSize = int(binary.NativeEndian.Uint16(body))
 		}
 		data = rest
-	}
-	if ecn == ECNECT0 && c.remapECT0.Load() {
-		ecn = ECNECT1
 	}
 
 	var dst net.Addr = addr
