@@ -25,11 +25,18 @@ func NewRateQueue(bitrate float64, burst int, queueSize int, headDrop bool) *Rat
 }
 
 func (q *RateQueue) push(pkt *queuedPacket) {
-	if q.currentSize+len(pkt.payload) >= q.queueSize {
-		if q.headDrop && len(q.packets) > 0 {
+	// Packets larger than the burst can never be sent by the limiter.
+	if len(pkt.payload) > q.limiter.Burst() {
+		return
+	}
+	if q.headDrop {
+		for q.currentSize+len(pkt.payload) >= q.queueSize && len(q.packets) > 0 {
+			q.currentSize -= len(q.packets[0].payload)
+			q.packets[0] = nil
 			q.packets = q.packets[1:]
-			q.packets = append(q.packets, pkt)
 		}
+	}
+	if q.currentSize+len(pkt.payload) >= q.queueSize {
 		return
 	}
 	q.packets = append(q.packets, pkt)
