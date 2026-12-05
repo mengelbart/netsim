@@ -14,7 +14,7 @@ import (
 // pushAged queues n packets with the given ECN and sojourn time.
 func pushAged(q *dualPi2, n, size int, ecn netsim.ECN, age time.Duration) {
 	for range n {
-		q.push(&packet{payload: make([]byte, size), info: netsim.PacketInfo{ECN: ecn}})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, size), Info: netsim.PacketInfo{ECN: ecn}})
 	}
 	for _, iq := range []*internalQueue{q.lq, q.cq} {
 		for _, qp := range iq.queue {
@@ -79,7 +79,7 @@ func TestPushLimitCountsBothQueues(t *testing.T) {
 	q := newDualPi2(1_000_000)
 	ecns := []netsim.ECN{netsim.ECNECT1, netsim.ECNNonECT}
 	for i := range 100 {
-		q.push(&packet{payload: make([]byte, 1000), info: netsim.PacketInfo{ECN: ecns[i%2]}})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, 1000), Info: netsim.PacketInfo{ECN: ecns[i%2]}})
 	}
 	assert.Equal(t, 31, q.lq.len()+q.cq.len())
 	assert.Positive(t, q.lq.len())
@@ -87,7 +87,7 @@ func TestPushLimitCountsBothQueues(t *testing.T) {
 	assert.LessOrEqual(t, q.lq.bytes+q.cq.bytes, q.limit)
 
 	require.NotNil(t, q.pop())
-	q.push(&packet{payload: make([]byte, 1000)})
+	q.push(&netsim.QueuedPacket{Payload: make([]byte, 1000)})
 	assert.Equal(t, 31, q.lq.len()+q.cq.len())
 }
 
@@ -161,9 +161,9 @@ func TestUpdateDecaysToZeroBelowTarget(t *testing.T) {
 func TestUpdateUsesLargerQueueDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newDualPi2(1_000_000)
-		q.push(&packet{payload: make([]byte, 100), info: netsim.PacketInfo{ECN: netsim.ECNECT1}})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, 100), Info: netsim.PacketInfo{ECN: netsim.ECNECT1}})
 		q.lq.queue[0].queuedTs = time.Now().Add(-40 * time.Millisecond)
-		q.push(&packet{payload: make([]byte, 100)})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, 100)})
 		q.cq.queue[0].queuedTs = time.Now().Add(-1 * time.Millisecond)
 
 		q.update()
@@ -193,7 +193,7 @@ func TestPopL4SMarksAboveRamp(t *testing.T) {
 
 		var ecns []netsim.ECN
 		for p := q.pop(); p != nil; p = q.pop() {
-			ecns = append(ecns, p.info.ECN)
+			ecns = append(ecns, p.Info.ECN)
 		}
 		require.Len(t, ecns, 10)
 		// Pops 2..8 leave more than one packet queued and see p_L = 1.
@@ -212,7 +212,7 @@ func TestPopL4SNoMarksBelowRamp(t *testing.T) {
 		pushAged(q, 10, 100, netsim.ECNECT1, 500*time.Microsecond)
 		n := 0
 		for p := q.pop(); p != nil; p = q.pop() {
-			assert.Equal(t, netsim.ECNECT1, p.info.ECN)
+			assert.Equal(t, netsim.ECNECT1, p.Info.ECN)
 			n++
 		}
 		assert.Equal(t, 10, n)
@@ -227,7 +227,7 @@ func TestPopL4SCoupledMarking(t *testing.T) {
 		marked, n := 0, 0
 		for p := q.pop(); p != nil; p = q.pop() {
 			n++
-			if p.info.ECN == netsim.ECNCE {
+			if p.Info.ECN == netsim.ECNCE {
 				marked++
 			}
 		}
@@ -242,7 +242,7 @@ func TestPopClassicDropsNotECT(t *testing.T) {
 	pushAged(q, 100, 100, netsim.ECNNonECT, 0)
 	n := 0
 	for p := q.pop(); p != nil; p = q.pop() {
-		assert.Equal(t, netsim.ECNNonECT, p.info.ECN)
+		assert.Equal(t, netsim.ECNNonECT, p.Info.ECN)
 		n++
 	}
 	assert.InDelta(t, 80, n, 1)
@@ -257,7 +257,7 @@ func TestPopClassicMarksECT0(t *testing.T) {
 	marked, n := 0, 0
 	for p := q.pop(); p != nil; p = q.pop() {
 		n++
-		if p.info.ECN == netsim.ECNCE {
+		if p.Info.ECN == netsim.ECNCE {
 			marked++
 		}
 	}
@@ -272,7 +272,7 @@ func TestPopClassicOverloadDropsECT0(t *testing.T) {
 	pushAged(q, 100, 100, netsim.ECNECT0, 0)
 	n := 0
 	for p := q.pop(); p != nil; p = q.pop() {
-		assert.Equal(t, netsim.ECNECT0, p.info.ECN)
+		assert.Equal(t, netsim.ECNECT0, p.Info.ECN)
 		n++
 	}
 	assert.InDelta(t, 70, n, 1)
@@ -287,7 +287,7 @@ func TestPopL4SOverloadSaturation(t *testing.T) {
 	pushAged(q, 100, 100, netsim.ECNECT1, 0)
 	n := 0
 	for p := q.pop(); p != nil; p = q.pop() {
-		assert.Equal(t, netsim.ECNCE, p.info.ECN)
+		assert.Equal(t, netsim.ECNCE, p.Info.ECN)
 		n++
 	}
 	assert.Positive(t, n)

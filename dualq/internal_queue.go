@@ -1,9 +1,13 @@
 package dualq
 
-import "time"
+import (
+	"time"
+
+	"github.com/mengelbart/netsim"
+)
 
 type queuePacket struct {
-	packet   *packet
+	packet   *netsim.QueuedPacket
 	queuedTs time.Time
 }
 
@@ -20,17 +24,17 @@ func newInternalQueue() *internalQueue {
 	}
 }
 
-func (q *internalQueue) push(pkt *packet) {
+func (q *internalQueue) push(pkt *netsim.QueuedPacket) {
 	qp := &queuePacket{
 		packet:   pkt,
 		queuedTs: time.Now(),
 	}
 
 	q.queue = append(q.queue, qp)
-	q.bytes += len(pkt.payload)
+	q.bytes += len(pkt.Payload)
 }
 
-func (q *internalQueue) pop() *packet {
+func (q *internalQueue) pop() *netsim.QueuedPacket {
 	if len(q.queue) == 0 {
 		return nil
 	}
@@ -38,7 +42,7 @@ func (q *internalQueue) pop() *packet {
 	pkt := q.queue[0]
 	q.queue[0] = nil
 	q.queue = q.queue[1:]
-	q.bytes -= len(pkt.packet.payload)
+	q.bytes -= len(pkt.packet.Payload)
 
 	return pkt.packet
 }

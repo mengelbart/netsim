@@ -74,13 +74,13 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 	return q
 }
 
-func (q *dualPi2) push(pkt *packet) {
+func (q *dualPi2) push(pkt *netsim.QueuedPacket) {
 	if q.lq.bytes+q.cq.bytes+mtu > q.limit {
 		// drop
 		return
 	}
 
-	if pkt.info.ECN == netsim.ECNECT1 || pkt.info.ECN == netsim.ECNCE {
+	if pkt.Info.ECN == netsim.ECNECT1 || pkt.Info.ECN == netsim.ECNCE {
 		q.lq.push(pkt)
 	} else {
 		q.cq.push(pkt)
@@ -88,7 +88,7 @@ func (q *dualPi2) push(pkt *packet) {
 }
 
 // pop should be repeatedly called whenever the lower layer is ready to forward a packet
-func (q *dualPi2) pop() *packet {
+func (q *dualPi2) pop() *netsim.QueuedPacket {
 	for q.lq.bytes+q.cq.bytes > 0 {
 		hasL4S := q.lq.bytes > 0
 		hasClassic := q.cq.bytes > 0
@@ -109,7 +109,7 @@ func (q *dualPi2) pop() *packet {
 				var mark bool
 				q.lq.recurCount, mark = recur(q.lq.recurCount, pL)
 				if mark { // linear marking
-					pkt.mark()
+					markCE(pkt)
 				}
 			} else { // overload saturation
 				var mark, drop bool
@@ -123,7 +123,7 @@ func (q *dualPi2) pop() *packet {
 				q.lq.recurCount, mark = recur(q.lq.recurCount, q.pCL)
 
 				if mark { // probability p_CL = k * p'
-					pkt.mark() // linear marking of remaining packets
+					markCE(pkt) // linear marking of remaining packets
 				}
 			}
 
@@ -136,11 +136,11 @@ func (q *dualPi2) pop() *packet {
 			q.cq.recurCount, mark = recur(q.cq.recurCount, q.pC)
 
 			if mark { // probability p_C = p'^2
-				if pkt.info.ECN == netsim.ECNNonECT || q.pC >= q.pCmax { // ECN field = not-ECT OR Overload disables ECN
+				if pkt.Info.ECN == netsim.ECNNonECT || q.pC >= q.pCmax { // ECN field = not-ECT OR Overload disables ECN
 					// drop packet
 					continue
 				}
-				pkt.mark() // squared mark
+				markCE(pkt) // squared mark
 			}
 
 			return pkt

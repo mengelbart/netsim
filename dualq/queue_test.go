@@ -17,7 +17,7 @@ func TestUpdateClampsProbability(t *testing.T) {
 		t.Fatalf("idle queue: p'=%v pC=%v pCL=%v, want 0", q.pPrime, q.pC, q.pCL)
 	}
 
-	q.cq.push(&packet{payload: make([]byte, 100)})
+	q.cq.push(&netsim.QueuedPacket{Payload: make([]byte, 100)})
 	q.cq.queue[0].queuedTs = time.Now().Add(-10 * time.Second)
 	for range 10_000 {
 		q.update()
@@ -39,7 +39,7 @@ func TestPushClassifiesByECN(t *testing.T) {
 	}
 	for _, c := range cases {
 		q := newDualPi2(1_000_000)
-		q.push(&packet{payload: make([]byte, 100), info: netsim.PacketInfo{ECN: c.ecn}})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, 100), Info: netsim.PacketInfo{ECN: c.ecn}})
 		if got := q.lq.len() == 1; got != c.l4s {
 			t.Errorf("ECN %v: in L queue = %v, want %v", c.ecn, got, c.l4s)
 		}
@@ -65,7 +65,7 @@ func TestPushDropsAboveLimit(t *testing.T) {
 		t.Fatalf("limit = %v, want 31250", q.limit)
 	}
 	for range 100 {
-		q.push(&packet{payload: make([]byte, 1000)})
+		q.push(&netsim.QueuedPacket{Payload: make([]byte, 1000)})
 	}
 	if q.cq.len() != 31 {
 		t.Fatalf("queued %v packets, want 31", q.cq.len())
