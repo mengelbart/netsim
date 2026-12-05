@@ -1,12 +1,11 @@
 package netsim
 
 import (
-	"container/heap"
 	"time"
 )
 
-var _ heap.Interface = (*DelayQueue)(nil)
-
+// DelayQueue is a FIFO queue. The delay is constant, so due times are
+// monotonic in push order.
 type DelayQueue struct {
 	delay   time.Duration
 	packets []*queuedPacket
@@ -21,12 +20,14 @@ func NewDelayQueue(delay time.Duration) *DelayQueue {
 
 func (q *DelayQueue) push(pkt *queuedPacket) {
 	pkt.due = time.Now().Add(q.delay)
-	heap.Push(q, pkt)
+	q.packets = append(q.packets, pkt)
 }
 
 func (q *DelayQueue) pop() *queuedPacket {
-	pkt := heap.Pop(q)
-	return pkt.(*queuedPacket)
+	pkt := q.packets[0]
+	q.packets[0] = nil
+	q.packets = q.packets[1:]
+	return pkt
 }
 
 func (q *DelayQueue) empty() bool {
@@ -38,33 +39,4 @@ func (q *DelayQueue) next() time.Time {
 		return time.Time{}
 	}
 	return q.packets[0].due
-}
-
-// Len implements heap.Interface.
-func (q *DelayQueue) Len() int {
-	return len(q.packets)
-}
-
-// Less implements heap.Interface.
-func (q *DelayQueue) Less(i int, j int) bool {
-	return q.packets[i].due.Before(q.packets[j].due)
-}
-
-// Pop implements heap.Interface.
-func (q *DelayQueue) Pop() any {
-	n := len(q.packets)
-	pkt := q.packets[n-1]
-	q.packets = q.packets[0 : n-1]
-	return pkt
-}
-
-// Push implements heap.Interface.
-func (q *DelayQueue) Push(x any) {
-	pkt := x.(*queuedPacket)
-	q.packets = append(q.packets, pkt)
-}
-
-// Swap implements heap.Interface.
-func (q *DelayQueue) Swap(i int, j int) {
-	q.packets[i], q.packets[j] = q.packets[j], q.packets[i]
 }
