@@ -36,6 +36,7 @@ func (p *internalQueue) pop() *packet {
 	}
 
 	pkt := p.queue[0]
+	p.queue[0] = nil
 	p.queue = p.queue[1:]
 	p.bytes -= len(pkt.packet.payload)
 
