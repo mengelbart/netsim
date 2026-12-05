@@ -247,8 +247,9 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler) (Receiv
 }
 
 // newPeerConnection creates a PeerConnection whose only ICE candidate is the
-// host candidate of conn. If configure is not nil, it registers interceptors
-// before the default interceptors.
+// host candidate of conn. It registers RTCP report and TWCC feedback
+// interceptors but no NACK interceptors. If configure is not nil, it registers
+// interceptors before these.
 func newPeerConnection(
 	conn net.PacketConn,
 	configure func(*pionwebrtc.MediaEngine, *interceptor.Registry) error,
@@ -263,7 +264,10 @@ func newPeerConnection(
 			return nil, nil, err
 		}
 	}
-	if err := pionwebrtc.RegisterDefaultInterceptors(m, ir); err != nil {
+	if err := pionwebrtc.ConfigureRTCPReports(ir); err != nil {
+		return nil, nil, err
+	}
+	if err := pionwebrtc.ConfigureTWCCSender(m, ir); err != nil {
 		return nil, nil, err
 	}
 
