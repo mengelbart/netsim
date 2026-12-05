@@ -1,8 +1,8 @@
 package netsim
 
 import (
-	"encoding/json"
-	"fmt"
+	"math"
+	"strconv"
 	"time"
 )
 
@@ -18,56 +18,50 @@ type TcLogProvider interface {
 }
 
 type tcLogEntry struct {
-	TrafficControl bool   `json:"traffic_control"`
-	Duration       int    `json:"duration"`
-	Bandwidth      string `json:"bandwidth"`
-	Burst          int    `json:"burst"`
-	Limit          int    `json:"limit"`
-	Delay          int64  `json:"delay"` // microseconds
-	Time           string `json:"time"`
+	TrafficControl bool    `json:"traffic_control"`
+	Duration       float64 `json:"duration"` // seconds
+	Bandwidth      string  `json:"bandwidth"`
+	Burst          int     `json:"burst"`
+	Limit          int     `json:"limit"`
+	Delay          int64   `json:"delay"` // microseconds
+	Time           string  `json:"time"`
 }
 
 func newTcLogEntry(path *Path, start time.Time, duration time.Duration) tcLogEntry {
 	tc := tcLogEntry{
 		TrafficControl: true,
-		Duration:       int(duration.Seconds()),
+		Duration:       duration.Seconds(),
 		Time:           start.Format(time.RFC3339Nano),
 	}
 
+	// Delays sum up. Bandwidth, burst and limit come from the bottleneck, the
+	// first node with the lowest bandwidth.
+	bottleneck := math.Inf(1)
 	for _, n := range path.nodes {
 		provider, ok := n.(TcLogProvider)
 		if !ok {
 			continue
 		}
 		data := provider.TcLog()
-		if data.Bandwidth != 0 {
+		tc.Delay += data.Delay
+		if data.Bandwidth > 0 && data.Bandwidth < bottleneck {
+			bottleneck = data.Bandwidth
 			tc.Bandwidth = formatBitrateTC(data.Bandwidth)
-		}
-		if data.Burst != 0 {
 			tc.Burst = data.Burst
-		}
-		if data.Limit != 0 {
 			tc.Limit = data.Limit
-		}
-		if data.Delay != 0 {
-			tc.Delay = data.Delay
 		}
 	}
 
 	return tc
 }
 
-func (t *tcLogEntry) MarshalJSON() ([]byte, error) {
-	return json.Marshal(*t)
-}
-
 func formatBitrateTC(bitrate float64) string {
 	switch {
-	case bitrate >= 1_000_000 && int64(bitrate)%1_000_000 == 0:
-		return fmt.Sprintf("%dmbit", int64(bitrate)/1_000_000)
-	case bitrate >= 1_000 && int64(bitrate)%1_000 == 0:
-		return fmt.Sprintf("%dkbit", int64(bitrate)/1_000)
+	case bitrate >= 1_000_000 && math.Mod(bitrate, 1_000_000) == 0:
+		return strconv.FormatFloat(bitrate/1_000_000, 'f', -1, 64) + "mbit"
+	case bitrate >= 1_000 && math.Mod(bitrate, 1_000) == 0:
+		return strconv.FormatFloat(bitrate/1_000, 'f', -1, 64) + "kbit"
 	default:
-		return fmt.Sprintf("%dbit", int64(bitrate))
+		return strconv.FormatFloat(bitrate, 'f', -1, 64) + "bit"
 	}
 }

@@ -1,6 +1,7 @@
 package netsim
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -112,11 +113,11 @@ func (n *Net) WriteTcLogForwardPath(filePath string, duration time.Duration) err
 	startTc := newTcLogEntry(n.forwardPath, now, duration)
 	endTc := newTcLogEntry(n.forwardPath, now.Add(duration), 0)
 
-	startBuf, err := startTc.MarshalJSON()
+	startBuf, err := json.Marshal(startTc)
 	if err != nil {
 		return err
 	}
-	endBuf, err := endTc.MarshalJSON()
+	endBuf, err := json.Marshal(endTc)
 	if err != nil {
 		return err
 	}
