@@ -1,8 +1,8 @@
 package netsim
 
 import (
-	"errors"
 	"net"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -110,7 +110,7 @@ func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	case <-p.deadlineUpdated:
 		return p.ReadFrom(b)
 	case <-timer:
-		return 0, nil, errors.New("read timeout")
+		return 0, nil, os.ErrDeadlineExceeded
 	}
 	n := copy(b, pkt.payload)
 	return n, pkt.info.Src, nil
@@ -160,7 +160,7 @@ func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	p.lock.Unlock()
 
 	if !deadline.IsZero() && time.Now().After(deadline) {
-		return 0, errors.New("write timeout")
+		return 0, os.ErrDeadlineExceeded
 	}
 
 	return p.writer.WritePacket(slices.Clone(b), PacketInfo{

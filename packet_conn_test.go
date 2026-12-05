@@ -2,8 +2,10 @@ package netsim
 
 import (
 	"net"
+	"os"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -36,5 +38,32 @@ func TestPacketConnCloseUnblocksReadFrom(t *testing.T) {
 		synctest.Wait()
 		assert.NoError(t, pc.Close())
 		assert.ErrorIs(t, <-errCh, net.ErrClosed)
+	})
+}
+
+func assertTimeout(t *testing.T, err error) {
+	t.Helper()
+	assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	var netErr net.Error
+	if assert.ErrorAs(t, err, &netErr) {
+		assert.True(t, netErr.Timeout())
+	}
+}
+
+func TestPacketConnReadDeadlineExceeded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pc := newTestPacketConn()
+		assert.NoError(t, pc.SetReadDeadline(time.Now().Add(time.Second)))
+		_, _, err := pc.ReadFrom(make([]byte, 1500))
+		assertTimeout(t, err)
+	})
+}
+
+func TestPacketConnWriteDeadlineExceeded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pc := newTestPacketConn()
+		assert.NoError(t, pc.SetWriteDeadline(time.Now().Add(-time.Second)))
+		_, err := pc.WriteTo([]byte("x"), &net.UDPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 2})
+		assertTimeout(t, err)
 	})
 }
