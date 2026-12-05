@@ -53,7 +53,7 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 		k:         k,
 		cq:        newInternalQueue(),
 		lq:        newInternalQueue(),
-		limit:     maxLinkRate * 250,
+		limit:     maxLinkRate / 8 / 4, // bytes sent in 250 ms at maxLinkRate bit/s
 		mtu:       1200,
 		scheduler: newWrr(),
 

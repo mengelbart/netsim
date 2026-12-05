@@ -58,3 +58,16 @@ func TestPIGains(t *testing.T) {
 		t.Errorf("beta = %v, want 3", q.beta)
 	}
 }
+
+func TestPushDropsAboveLimit(t *testing.T) {
+	q := newDualPi2(1_000_000)
+	if q.limit != 31_250 {
+		t.Fatalf("limit = %v, want 31250", q.limit)
+	}
+	for range 100 {
+		q.push(&packet{payload: make([]byte, 1000)})
+	}
+	if q.cq.len() != 31 {
+		t.Fatalf("queued %v packets, want 31", q.cq.len())
+	}
+}
