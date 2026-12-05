@@ -1,6 +1,6 @@
 //go:build linux
 
-package quic
+package simulation
 
 import (
 	"bytes"
@@ -14,12 +14,12 @@ import (
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
 	"github.com/mengelbart/netsim/dualq"
-	"github.com/quic-go/quic-go"
+	quicgo "github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var _ quic.OOBCapablePacketConn = (*netsim.OOBConn)(nil)
+var _ quicgo.OOBCapablePacketConn = (*netsim.OOBConn)(nil)
 
 func TestQUICECN(t *testing.T) {
 	t.Setenv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING", "true")

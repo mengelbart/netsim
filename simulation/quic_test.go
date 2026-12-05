@@ -1,13 +1,6 @@
-package quic
+package simulation
 
 import (
-	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"io"
-	"math/big"
 	"net"
 	"net/netip"
 	"sync"
@@ -17,9 +10,8 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/netsim/internal/quic"
 	"github.com/mengelbart/netsim/ratelimit"
-	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/qlog"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -99,98 +91,11 @@ func newConnPair(t *testing.T, n *netsim.Net) (server, client *netsim.PacketConn
 // that sends data to the server for duration d.
 func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net.Addr, d time.Duration) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	serverTransport := quic.Transport{Conn: serverConn}
-	defer func() { _ = serverTransport.Close() }()
-	clientTransport := quic.Transport{Conn: clientConn}
-	defer func() { _ = clientTransport.Close() }()
-
+	ctx := t.Context()
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		listener, err := serverTransport.Listen(
-			generateTLSConfig(),
-			&quic.Config{
-				Tracer: qlog.DefaultConnectionTracer,
-			},
-		)
-		assert.NoError(t, err)
-		if err != nil {
-			return
-		}
-		defer func() { _ = listener.Close() }()
-		conn, err := listener.Accept(ctx)
-		assert.NoError(t, err)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.CloseWithError(0, "by") }()
-		stream, err := conn.AcceptStream(ctx)
-		assert.NoError(t, err)
-		if err != nil {
-			return
-		}
-		defer func() { _ = stream.Close() }()
-		_, err = io.Copy(io.Discard, stream)
-		assert.ErrorIs(t, err, &quic.StreamError{
-			StreamID:  stream.StreamID(),
-			ErrorCode: 0,
-			Remote:    true,
-		})
+		assert.NoError(t, quic.RunServer(ctx, serverConn))
 	})
-
-	conn, err := clientTransport.Dial(
-		ctx,
-		remote,
-		&tls.Config{InsecureSkipVerify: true, NextProtos: []string{"simtest"}},
-		&quic.Config{
-			Tracer: qlog.DefaultConnectionTracer,
-		},
-	)
-	assert.NoError(t, err)
-	if err != nil {
-		return
-	}
-	defer func() { _ = conn.CloseWithError(0, "bye") }()
-	stream, err := conn.OpenStream()
-	assert.NoError(t, err)
-	if err != nil {
-		return
-	}
-	defer func() { _ = stream.Close() }()
-
-	buf := make([]byte, 1_500_000)
-	end := time.Now().Add(d)
-	for time.Now().Before(end) {
-		_, err := stream.Write(buf)
-		assert.NoError(t, err)
-		if err != nil {
-			break
-		}
-	}
-	stream.CancelWrite(0)
-
-	cancel()
+	assert.NoError(t, quic.RunClient(ctx, clientConn, remote, d))
 	wg.Wait()
-}
-
-func generateTLSConfig() *tls.Config {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		panic(err)
-	}
-	template := x509.Certificate{SerialNumber: big.NewInt(1)}
-	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, priv.Public(), priv)
-	if err != nil {
-		panic(err)
-	}
-
-	return &tls.Config{
-		Certificates: []tls.Certificate{{
-			Certificate: [][]byte{certDER},
-			PrivateKey:  priv,
-		}},
-		NextProtos: []string{"simtest"},
-	}
 }
