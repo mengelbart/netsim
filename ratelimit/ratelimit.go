@@ -1,30 +1,38 @@
-package netsim
+// Package ratelimit provides a netsim.Queue that limits the bitrate with a
+// token bucket and a byte limited FIFO buffer.
+package ratelimit
 
 import (
 	"time"
 
+	"github.com/mengelbart/netsim"
 	"golang.org/x/time/rate"
 )
 
-type RateQueue struct {
+// Queue is a token bucket rate limited FIFO queue.
+type Queue struct {
 	limiter     *rate.Limiter
-	packets     []*QueuedPacket
+	packets     []*netsim.QueuedPacket
 	queueSize   int
 	currentSize int
 	headDrop    bool
 }
 
-func NewRateQueue(bitrate float64, burst int, queueSize int, headDrop bool) *RateQueue {
-	return &RateQueue{
+// NewQueue returns a queue sending at bitrate bit/s with a bucket of burst
+// bytes and a buffer of queueSize bytes. If headDrop is set, a full buffer
+// drops packets from the head instead of the tail.
+func NewQueue(bitrate float64, burst int, queueSize int, headDrop bool) *Queue {
+	return &Queue{
 		limiter:     rate.NewLimiter(rate.Limit(bitrate/8), burst), // convert bit/s byte/s
-		packets:     []*QueuedPacket{},
+		packets:     []*netsim.QueuedPacket{},
 		queueSize:   queueSize,
 		currentSize: 0,
 		headDrop:    headDrop,
 	}
 }
 
-func (q *RateQueue) Push(pkt *QueuedPacket) {
+// Push implements netsim.Queue.
+func (q *Queue) Push(pkt *netsim.QueuedPacket) {
 	// Packets larger than the burst can never be sent by the limiter.
 	if len(pkt.Payload) > q.limiter.Burst() {
 		return
@@ -43,7 +51,8 @@ func (q *RateQueue) Push(pkt *QueuedPacket) {
 	q.currentSize += len(pkt.Payload)
 }
 
-func (q *RateQueue) Pop() (pkt *QueuedPacket) {
+// Pop implements netsim.Queue.
+func (q *Queue) Pop() (pkt *netsim.QueuedPacket) {
 	if q.Empty() {
 		return nil
 	}
@@ -57,11 +66,13 @@ func (q *RateQueue) Pop() (pkt *QueuedPacket) {
 	return pkt
 }
 
-func (q *RateQueue) Empty() bool {
+// Empty implements netsim.Queue.
+func (q *Queue) Empty() bool {
 	return len(q.packets) == 0
 }
 
-func (q *RateQueue) Next() time.Time {
+// Next implements netsim.Queue.
+func (q *Queue) Next() time.Time {
 	if q.Empty() {
 		return time.Time{}
 	}
@@ -75,8 +86,9 @@ func (q *RateQueue) Next() time.Time {
 	return now.Add(delay)
 }
 
-func (q *RateQueue) TcLog() TcLogData {
-	return TcLogData{
+// TcLog implements netsim.TcLogProvider.
+func (q *Queue) TcLog() netsim.TcLogData {
+	return netsim.TcLogData{
 		Bandwidth: float64(q.limiter.Limit()) * 8,
 		Burst:     q.limiter.Burst(),
 		Limit:     q.queueSize,

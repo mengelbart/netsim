@@ -1,3 +1,5 @@
+// Package dualq provides a DualPI2 (RFC 9332) netsim.Queue with coupled L4S
+// and Classic queues.
 package dualq
 
 import (
@@ -11,17 +13,19 @@ func markCE(pkt *netsim.QueuedPacket) {
 	pkt.Info.ECN = netsim.ECNCE
 }
 
-// queue is a rate limited DualPI2 queue implementing netsim.Queue.
-type queue struct {
+// Queue is a rate limited DualPI2 queue implementing netsim.Queue.
+type Queue struct {
 	limiter    *rate.Limiter
 	linkRate   float64
 	aqm        *dualPi2
 	nextUpdate time.Time
 }
 
-func newQueue(bitrate float64, burst int) *queue {
+// NewQueue returns a DualPI2 queue sending at bitrate bit/s with a token
+// bucket of burst bytes.
+func NewQueue(bitrate float64, burst int) *Queue {
 	aqm := newDualPi2(int(bitrate))
-	return &queue{
+	return &Queue{
 		limiter:    rate.NewLimiter(rate.Limit(bitrate/8), burst), // convert bit/s byte/s
 		linkRate:   bitrate,
 		aqm:        aqm,
@@ -29,11 +33,8 @@ func newQueue(bitrate float64, burst int) *queue {
 	}
 }
 
-func NewNode(bitrate float64, burst int) netsim.Node {
-	return netsim.NewQueueNode(newQueue(bitrate, burst))
-}
-
-func (q *queue) TcLog() netsim.TcLogData {
+// TcLog implements netsim.TcLogProvider.
+func (q *Queue) TcLog() netsim.TcLogData {
 	return netsim.TcLogData{
 		Bandwidth: q.linkRate,
 		Burst:     q.limiter.Burst(),
@@ -42,7 +43,7 @@ func (q *queue) TcLog() netsim.TcLogData {
 }
 
 // Push implements netsim.Queue.
-func (q *queue) Push(pkt *netsim.QueuedPacket) {
+func (q *Queue) Push(pkt *netsim.QueuedPacket) {
 	// Packets larger than the burst can never be sent by the limiter.
 	if len(pkt.Payload) > q.limiter.Burst() {
 		return
@@ -52,7 +53,7 @@ func (q *queue) Push(pkt *netsim.QueuedPacket) {
 }
 
 // Pop implements netsim.Queue.
-func (q *queue) Pop() *netsim.QueuedPacket {
+func (q *Queue) Pop() *netsim.QueuedPacket {
 	now := time.Now()
 	q.update(now)
 	if q.aqm.empty() || q.nextSend(now).After(now) {
@@ -66,12 +67,12 @@ func (q *queue) Pop() *netsim.QueuedPacket {
 }
 
 // Empty implements netsim.Queue.
-func (q *queue) Empty() bool {
+func (q *Queue) Empty() bool {
 	return q.aqm.empty()
 }
 
 // Next implements netsim.Queue.
-func (q *queue) Next() time.Time {
+func (q *Queue) Next() time.Time {
 	next := q.nextSend(time.Now())
 	if q.nextUpdate.Before(next) {
 		return q.nextUpdate
@@ -80,14 +81,14 @@ func (q *queue) Next() time.Time {
 }
 
 // update runs one AQM update for each update interval elapsed until now.
-func (q *queue) update(now time.Time) {
+func (q *Queue) update(now time.Time) {
 	for !now.Before(q.nextUpdate) {
 		q.aqm.update()
 		q.nextUpdate = q.nextUpdate.Add(q.aqm.tUpdate)
 	}
 }
 
-func (q *queue) nextSend(now time.Time) time.Time {
+func (q *Queue) nextSend(now time.Time) time.Time {
 	// TODO: currently we check for MTU independent of actual packet size
 	n := min(mtu, q.limiter.Burst())
 

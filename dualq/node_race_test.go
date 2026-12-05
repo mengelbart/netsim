@@ -12,7 +12,7 @@ import (
 func TestNodeConcurrentUpdates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var received atomic.Int64
-		node := NewNode(1_000_000, 1500)
+		node := netsim.NewQueueNode(NewQueue(1_000_000, 1500))
 		w := node.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
 			received.Add(1)
 			return len(b), nil

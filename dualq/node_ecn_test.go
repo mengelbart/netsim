@@ -56,7 +56,7 @@ func overload(t *testing.T, w netsim.PacketWriter, bitrate float64, pktSize int,
 func TestNodeL4SThroughputAndMarking(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bitrate := 1_000_000.0
-		nd := NewNode(bitrate, 1200)
+		nd := netsim.NewQueueNode(NewQueue(bitrate, 1200))
 		s := newECNSink()
 		w := nd.Link(s)
 
@@ -79,7 +79,7 @@ func TestNodeL4SThroughputAndMarking(t *testing.T) {
 func TestNodeMixedThroughput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bitrate := 1_000_000.0
-		nd := NewNode(bitrate, 1200)
+		nd := netsim.NewQueueNode(NewQueue(bitrate, 1200))
 		s := newECNSink()
 		w := nd.Link(s)
 

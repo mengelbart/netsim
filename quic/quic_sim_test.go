@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/netsim/ratelimit"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/qlog"
 	"github.com/stretchr/testify/assert"
@@ -23,16 +25,16 @@ import (
 
 type pathFactory func() []netsim.Node
 
-func pathFactoryFunc(delay time.Duration, bandwidth float64, burst, queueSize int, headDrop bool) pathFactory {
+func pathFactoryFunc(owd time.Duration, bandwidth float64, burst, queueSize int, headDrop bool) pathFactory {
 	return func() []netsim.Node {
 		nodes := []netsim.Node{}
 		if bandwidth > 0 {
 			nodes = append(nodes,
-				netsim.NewQueueNode(netsim.NewRateQueue(float64(bandwidth), burst, queueSize, headDrop)),
+				netsim.NewQueueNode(ratelimit.NewQueue(float64(bandwidth), burst, queueSize, headDrop)),
 			)
 		}
-		if delay > 0 {
-			nodes = append(nodes, netsim.NewQueueNode(netsim.NewDelayQueue(delay)))
+		if owd > 0 {
+			nodes = append(nodes, netsim.NewQueueNode(delay.NewQueue(owd)))
 		}
 		return nodes
 	}

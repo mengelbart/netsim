@@ -1,8 +1,9 @@
 # netsim
 
 netsim is an in-process network simulator for Go. It connects simulated NICs
-through configurable forward and backward paths made of nodes such as delay,
-rate limiting, loss and DualPI2 (L4S) queues. NICs hand out `PacketConn`s,
+through configurable forward and backward paths made of nodes. The
+subpackages `delay`, `ratelimit`, `loss` and `dualq` (DualPI2, L4S) provide
+node implementations. NICs hand out `PacketConn`s,
 which implement `net.PacketConn` and `net.Conn`, so protocol implementations
 such as quic-go can run over the simulated network instead of real UDP
 sockets. `PacketConn` also supports sending and receiving ECN codepoints.
@@ -21,13 +22,15 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/netsim/ratelimit"
 )
 
 func main() {
 	path := func() []netsim.Node {
 		return []netsim.Node{
-			netsim.NewQueueNode(netsim.NewRateQueue(1_000_000, 1500, 15_000, false)), // 1 Mbit/s
-			netsim.NewQueueNode(netsim.NewDelayQueue(20 * time.Millisecond)),
+			netsim.NewQueueNode(ratelimit.NewQueue(1_000_000, 1500, 15_000, false)), // 1 Mbit/s
+			netsim.NewQueueNode(delay.NewQueue(20 * time.Millisecond)),
 		}
 	}
 	n := netsim.NewNet(path(), path())

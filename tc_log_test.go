@@ -42,22 +42,6 @@ func TestTcLogEntryCombinesNodes(t *testing.T) {
 	assert.Equal(t, 20_000, tc.Limit)
 }
 
-func TestTcLogEntryRealQueues(t *testing.T) {
-	nodes := []Node{
-		NewQueueNode(NewDelayQueue(20 * time.Millisecond)),
-		NewQueueNode(NewRateQueue(1_000_000, 1500, 10_000, false)),
-		NewQueueNode(NewDelayQueue(30 * time.Millisecond)),
-	}
-	path := NewPath(nodes)
-	t.Cleanup(func() { assert.NoError(t, path.Close()) })
-
-	tc := newTcLogEntry(path, time.Now(), 0)
-	assert.Equal(t, int64(50_000), tc.Delay)
-	assert.Equal(t, "1mbit", tc.Bandwidth)
-	assert.Equal(t, 1500, tc.Burst)
-	assert.Equal(t, 10_000, tc.Limit)
-}
-
 func TestTcLogEntryNoProviders(t *testing.T) {
 	tc := newTcLogEntry(NewPath([]Node{plainTestNode{}}), time.Now(), 0)
 	assert.Equal(t, "", tc.Bandwidth)

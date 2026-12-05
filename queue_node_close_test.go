@@ -10,7 +10,7 @@ import (
 
 func TestQueueNodeCloseWhileWriting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		qn := NewQueueNode(NewDelayQueue(10 * time.Millisecond))
+		qn := NewQueueNode(newTestQueue(10 * time.Millisecond))
 		w := qn.Link(PacketWriterFunc(func(b []byte, _ PacketInfo) (int, error) {
 			return len(b), nil
 		}))

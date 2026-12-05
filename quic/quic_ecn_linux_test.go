@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/delay"
 	"github.com/mengelbart/netsim/dualq"
 	"github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/assert"
@@ -30,8 +31,8 @@ func TestQUICECN(t *testing.T) {
 		// Data flows from the right client to the left server over the
 		// backward path.
 		n := netsim.NewNet(
-			[]netsim.Node{netsim.NewQueueNode(netsim.NewDelayQueue(owd))},
-			[]netsim.Node{dualq.NewNode(bw, 5000), netsim.NewQueueNode(netsim.NewDelayQueue(owd))},
+			[]netsim.Node{netsim.NewQueueNode(delay.NewQueue(owd))},
+			[]netsim.Node{netsim.NewQueueNode(dualq.NewQueue(bw, 5000)), netsim.NewQueueNode(delay.NewQueue(owd))},
 		)
 		serverConn, clientConn := newConnPair(t, n)
 		server := netsim.NewOOBConn(serverConn)

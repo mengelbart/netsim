@@ -32,7 +32,7 @@ func TestNetSim(t *testing.T) {
 }
 
 func TestNetECNRoundTrip(t *testing.T) {
-	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	net := NewNet([]Node{NewQueueNode(newTestQueue(time.Millisecond))}, []Node{})
 	defer func() { _ = net.Close() }()
 	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
 	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))
@@ -69,7 +69,7 @@ func TestNetECNRoundTrip(t *testing.T) {
 }
 
 func TestNetWriteCopiesBuffer(t *testing.T) {
-	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	net := NewNet([]Node{NewQueueNode(newTestQueue(time.Millisecond))}, []Node{})
 	defer func() { _ = net.Close() }()
 	sender, err := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1")).Dial("udp", "10.0.0.2:8080")
 	assert.NoError(t, err)
@@ -105,7 +105,7 @@ func TestNetNICReturnsExisting(t *testing.T) {
 }
 
 func TestNetCloseUnblocksReaders(t *testing.T) {
-	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	net := NewNet([]Node{NewQueueNode(newTestQueue(time.Millisecond))}, []Node{})
 	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
 	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))
 	leftConn, err := leftNic.Dial("udp", "10.0.0.2:8080")
@@ -135,7 +135,7 @@ func TestNetCloseUnblocksReaders(t *testing.T) {
 }
 
 func TestNetConcurrentSetupDuringTraffic(t *testing.T) {
-	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	net := NewNet([]Node{NewQueueNode(newTestQueue(time.Millisecond))}, []Node{})
 	defer func() { _ = net.Close() }()
 	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
 	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))

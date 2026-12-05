@@ -14,7 +14,6 @@ type QueuedPacket struct {
 	Payload []byte
 	Info    PacketInfo
 	writer  PacketWriter
-	due     time.Time
 }
 
 // Queue holds packets for a QueueNode. QueueNode calls Pop when the time
