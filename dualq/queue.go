@@ -121,7 +121,7 @@ func (q *dualPi2) pop() *packet {
 					continue // revert to Classic drop due to overload
 				}
 
-				q.lq.recurCount, mark = recur(q.lq.recurCount, q.p_C)
+				q.lq.recurCount, mark = recur(q.lq.recurCount, q.p_CL)
 
 				if mark { // probability p_CL = k * p'
 					pkt.mark() // linear marking of remaining packets
