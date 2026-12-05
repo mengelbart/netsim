@@ -18,9 +18,8 @@ func TestNodeConcurrentUpdates(t *testing.T) {
 			return len(b), nil
 		}))
 
-		payload := make([]byte, 1000)
 		for range 200 {
-			if _, err := w.WritePacket(payload, netsim.PacketInfo{}); err != nil {
+			if _, err := w.WritePacket(make([]byte, 1000), netsim.PacketInfo{}); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(time.Millisecond)

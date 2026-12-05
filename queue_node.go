@@ -2,7 +2,6 @@ package netsim
 
 import (
 	"errors"
-	"slices"
 	"sync"
 	"time"
 )
@@ -58,7 +57,7 @@ func (n *QueueNode) Link(pw PacketWriter) PacketWriter {
 	return PacketWriterFunc(func(b []byte, pi PacketInfo) (int, error) {
 		select {
 		case n.packets <- &QueuedPacket{
-			Payload: slices.Clone(b),
+			Payload: b,
 			Info:    pi,
 			writer:  pw,
 		}:

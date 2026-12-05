@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func newTestPacketConn() *packetConn {
+func newTestPacketConn() *PacketConn {
 	w := PacketWriterFunc(func(b []byte, _ PacketInfo) (int, error) {
 		return len(b), nil
 	})

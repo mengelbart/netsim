@@ -16,40 +16,61 @@ type NIC struct {
 	writer  PacketWriter
 
 	lock  sync.RWMutex
-	conns map[uint16]*packetConn
+	conns map[uint16]*PacketConn
 }
 
 func NewNIC(address netip.Addr, writer PacketWriter) *NIC {
 	return &NIC{
 		address: address,
 		writer:  writer,
-		conns:   map[uint16]*packetConn{},
+		conns:   map[uint16]*PacketConn{},
 	}
 }
 
-func (n *NIC) ListenPacket(network string, address string) (*packetConn, error) {
+// ListenPacket returns a conn bound to address, which must use the NIC's
+// address. Port 0 selects a free ephemeral port. network must be "udp",
+// "udp4" or "udp6" and match the address family.
+func (n *NIC) ListenPacket(network string, address string) (*PacketConn, error) {
 	localAddrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkNetwork(network, localAddrPort.Addr()); err != nil {
 		return nil, err
 	}
 	if localAddrPort.Addr() != n.address {
 		return nil, fmt.Errorf("invalid address: %v != %v", localAddrPort.Addr(), n.address)
 	}
-	local := net.UDPAddrFromAddrPort(localAddrPort)
-	pc := newPacketConn(n.writer, local, nil)
 
 	n.lock.Lock()
 	defer n.lock.Unlock()
-	if _, ok := n.conns[localAddrPort.Port()]; ok {
+	port := localAddrPort.Port()
+	if port == 0 {
+		port, err = n.ephemeralPortLocked()
+		if err != nil {
+			return nil, err
+		}
+	} else if _, ok := n.conns[port]; ok {
 		return nil, errors.New("port already in use")
 	}
-	n.addConnLocked(localAddrPort.Port(), pc)
+	local := net.UDPAddrFromAddrPort(netip.AddrPortFrom(n.address, port))
+	pc := newPacketConn(n.writer, local, nil)
+	n.addConnLocked(port, pc)
 	return pc, nil
 }
 
-func (n *NIC) Dial(network, address string) (*packetConn, error) {
+// Dial returns a conn bound to a free ephemeral port of the NIC with address
+// as its remote address. network must be "udp", "udp4" or "udp6" and match
+// the address families of the NIC and of address.
+func (n *NIC) Dial(network, address string) (*PacketConn, error) {
 	remoteAddrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkNetwork(network, n.address); err != nil {
+		return nil, err
+	}
+	if err := checkNetwork(network, remoteAddrPort.Addr()); err != nil {
 		return nil, err
 	}
 	n.lock.Lock()
@@ -62,6 +83,24 @@ func (n *NIC) Dial(network, address string) (*packetConn, error) {
 	pc := newPacketConn(n.writer, net.UDPAddrFromAddrPort(localAddrPort), net.UDPAddrFromAddrPort(remoteAddrPort))
 	n.addConnLocked(localPort, pc)
 	return pc, nil
+}
+
+func checkNetwork(network string, addr netip.Addr) error {
+	switch network {
+	case "udp":
+		return nil
+	case "udp4":
+		if addr.Is4() {
+			return nil
+		}
+	case "udp6":
+		if addr.Is6() {
+			return nil
+		}
+	default:
+		return net.UnknownNetworkError(network)
+	}
+	return fmt.Errorf("address %v does not match network %v", addr, network)
 }
 
 const (
@@ -85,7 +124,7 @@ func (n *NIC) ephemeralPortLocked() (uint16, error) {
 	return 0, errNoFreePort
 }
 
-func (n *NIC) addConnLocked(port uint16, pc *packetConn) {
+func (n *NIC) addConnLocked(port uint16, pc *PacketConn) {
 	pc.onClose = func() {
 		n.lock.Lock()
 		defer n.lock.Unlock()

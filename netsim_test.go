@@ -68,6 +68,25 @@ func TestNetECNRoundTrip(t *testing.T) {
 	})
 }
 
+func TestNetWriteCopiesBuffer(t *testing.T) {
+	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	defer net.Close()
+	sender, err := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1")).Dial("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+	receiver, err := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2")).ListenPacket("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+
+	data := []byte("hello")
+	_, err = sender.Write(data)
+	assert.NoError(t, err)
+	copy(data, "xxxxx")
+
+	buf := make([]byte, 1500)
+	n, err := receiver.Read(buf)
+	assert.NoError(t, err)
+	assert.Equal(t, "hello", string(buf[:n]))
+}
+
 func TestNetNICReturnsExisting(t *testing.T) {
 	net := NewNet([]Node{}, []Node{})
 	addr := netip.MustParseAddr("10.0.0.1")
@@ -95,7 +114,7 @@ func TestNetCloseUnblocksReaders(t *testing.T) {
 	assert.NoError(t, err)
 
 	errCh := make(chan error, 2)
-	for _, c := range []*packetConn{leftConn, rightConn} {
+	for _, c := range []*PacketConn{leftConn, rightConn} {
 		go func() {
 			_, _, err := c.ReadFrom(make([]byte, 1500))
 			errCh <- err

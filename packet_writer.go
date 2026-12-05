@@ -13,6 +13,8 @@ type PacketInfo struct {
 	ECN ECN
 }
 
+// PacketWriter writes packets. WritePacket takes ownership of the buffer
+// passed to it: the caller must not modify or reuse it afterwards.
 type PacketWriter interface {
 	WritePacket([]byte, PacketInfo) (int, error)
 }

@@ -8,10 +8,13 @@ import (
 	"time"
 )
 
-var _ net.PacketConn = (*packetConn)(nil)
-var _ net.Conn = (*packetConn)(nil)
+var _ net.PacketConn = (*PacketConn)(nil)
+var _ net.Conn = (*PacketConn)(nil)
 
-type packetConn struct {
+// PacketConn is a simulated UDP conn bound to a NIC. It implements
+// net.PacketConn and net.Conn and additionally allows sending and receiving
+// ECN codepoints.
+type PacketConn struct {
 	lock sync.Mutex
 
 	writer PacketWriter
@@ -31,8 +34,8 @@ type packetConn struct {
 	onClose  func() // called once by Close without holding lock
 }
 
-func newPacketConn(w PacketWriter, local, remote net.Addr) *packetConn {
-	return &packetConn{
+func newPacketConn(w PacketWriter, local, remote net.Addr) *PacketConn {
+	return &PacketConn{
 		lock:            sync.Mutex{},
 		writer:          w,
 		queue:           make(chan packet, 1000),
@@ -44,37 +47,36 @@ func newPacketConn(w PacketWriter, local, remote net.Addr) *packetConn {
 	}
 }
 
-func (p *packetConn) write(b []byte, i PacketInfo) int {
-	buf := make([]byte, len(b))
-	n := copy(buf, b)
+// write queues b for reading and takes ownership of it.
+func (p *PacketConn) write(b []byte, i PacketInfo) int {
 	select {
 	case p.queue <- packet{
-		payload: buf,
+		payload: b,
 		info:    i,
 	}:
 	default:
 	}
-	return n
+	return len(b)
 }
 
 // Read implements net.Conn.
-func (p *packetConn) Read(b []byte) (int, error) {
+func (p *PacketConn) Read(b []byte) (int, error) {
 	n, _, err := p.ReadFrom(b)
 	return n, err
 }
 
 // RemoteAddr implements net.Conn.
-func (p *packetConn) RemoteAddr() net.Addr {
+func (p *PacketConn) RemoteAddr() net.Addr {
 	return p.remoteAddr
 }
 
 // Write implements net.Conn.
-func (p *packetConn) Write(b []byte) (n int, err error) {
+func (p *PacketConn) Write(b []byte) (n int, err error) {
 	return p.WriteTo(b, p.remoteAddr)
 }
 
 // Close implements net.PacketConn.
-func (p *packetConn) Close() error {
+func (p *PacketConn) Close() error {
 	p.lock.Lock()
 	if p.closed {
 		p.lock.Unlock()
@@ -90,19 +92,19 @@ func (p *packetConn) Close() error {
 }
 
 // LocalAddr implements net.PacketConn.
-func (p *packetConn) LocalAddr() net.Addr {
+func (p *PacketConn) LocalAddr() net.Addr {
 	return p.localAddr
 }
 
 // ReadFrom implements net.PacketConn.
-func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
+func (p *PacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	n, addr, _, err := p.ReadFromECN(b)
 	return n, addr, err
 }
 
 // ReadFromECN is like ReadFrom but also returns the ECN codepoint of the
 // received packet.
-func (p *packetConn) ReadFromECN(b []byte) (int, net.Addr, ECN, error) {
+func (p *PacketConn) ReadFromECN(b []byte) (int, net.Addr, ECN, error) {
 	pkt, err := p.readPacket()
 	if err != nil {
 		return 0, nil, ECNNonECT, err
@@ -111,7 +113,7 @@ func (p *packetConn) ReadFromECN(b []byte) (int, net.Addr, ECN, error) {
 	return n, pkt.info.Src, pkt.info.ECN, nil
 }
 
-func (p *packetConn) readPacket() (packet, error) {
+func (p *PacketConn) readPacket() (packet, error) {
 	for {
 		p.lock.Lock()
 		if p.closed {
@@ -154,14 +156,14 @@ func stopTimer(t *time.Timer) {
 	}
 }
 
-func (p *packetConn) setReadDeadlineLocked(t time.Time) {
+func (p *PacketConn) setReadDeadlineLocked(t time.Time) {
 	p.readDeadline = t
 	close(p.readDeadlineSet)
 	p.readDeadlineSet = make(chan struct{})
 }
 
 // SetDeadline implements net.PacketConn.
-func (p *packetConn) SetDeadline(t time.Time) error {
+func (p *PacketConn) SetDeadline(t time.Time) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.setReadDeadlineLocked(t)
@@ -170,7 +172,7 @@ func (p *packetConn) SetDeadline(t time.Time) error {
 }
 
 // SetReadDeadline implements net.PacketConn.
-func (p *packetConn) SetReadDeadline(t time.Time) error {
+func (p *PacketConn) SetReadDeadline(t time.Time) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.setReadDeadlineLocked(t)
@@ -178,7 +180,7 @@ func (p *packetConn) SetReadDeadline(t time.Time) error {
 }
 
 // SetWriteDeadline implements net.PacketConn.
-func (p *packetConn) SetWriteDeadline(t time.Time) error {
+func (p *PacketConn) SetWriteDeadline(t time.Time) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.writeDeadline = t
@@ -186,14 +188,14 @@ func (p *packetConn) SetWriteDeadline(t time.Time) error {
 }
 
 // SetECN sets the ECN codepoint used by WriteTo and Write.
-func (p *packetConn) SetECN(ecn ECN) {
+func (p *PacketConn) SetECN(ecn ECN) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.ecn = ecn
 }
 
 // WriteTo implements net.PacketConn.
-func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+func (p *PacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	p.lock.Lock()
 	ecn := p.ecn
 	p.lock.Unlock()
@@ -201,8 +203,8 @@ func (p *packetConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 }
 
 // WriteToECN is like WriteTo but sends the packet with the given ECN
-// codepoint.
-func (p *packetConn) WriteToECN(b []byte, addr net.Addr, ecn ECN) (int, error) {
+// codepoint. It copies b, so the caller may reuse it.
+func (p *PacketConn) WriteToECN(b []byte, addr net.Addr, ecn ECN) (int, error) {
 	p.lock.Lock()
 	if p.closed {
 		p.lock.Unlock()
