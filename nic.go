@@ -54,17 +54,35 @@ func (n *NIC) Dial(network, address string) (*packetConn, error) {
 	}
 	n.lock.Lock()
 	defer n.lock.Unlock()
-	var localPort uint16
-	for {
-		localPort = uint16(1024 + rand.IntN(65536-1024))
-		if _, ok := n.conns[localPort]; !ok {
-			break
-		}
+	localPort, err := n.ephemeralPortLocked()
+	if err != nil {
+		return nil, err
 	}
 	localAddrPort := netip.AddrPortFrom(n.address, localPort)
 	pc := newPacketConn(n.writer, net.UDPAddrFromAddrPort(localAddrPort), net.UDPAddrFromAddrPort(remoteAddrPort))
 	n.addConnLocked(localPort, pc)
 	return pc, nil
+}
+
+const (
+	minEphemeralPort = 1024
+	maxEphemeralPort = 65535
+)
+
+var errNoFreePort = errors.New("no free port")
+
+// ephemeralPortLocked returns a free port in [minEphemeralPort,
+// maxEphemeralPort], scanning linearly from a random start.
+func (n *NIC) ephemeralPortLocked() (uint16, error) {
+	const count = maxEphemeralPort - minEphemeralPort + 1
+	start := rand.IntN(count)
+	for i := range count {
+		port := uint16(minEphemeralPort + (start+i)%count)
+		if _, ok := n.conns[port]; !ok {
+			return port, nil
+		}
+	}
+	return 0, errNoFreePort
 }
 
 func (n *NIC) addConnLocked(port uint16, pc *packetConn) {

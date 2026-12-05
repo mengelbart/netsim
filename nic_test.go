@@ -32,6 +32,17 @@ func TestNICDialPicksFreePort(t *testing.T) {
 	}
 }
 
+func TestNICDialNoFreePort(t *testing.T) {
+	nic := NewNIC(netip.MustParseAddr("10.0.0.1"), nil)
+	for p := minEphemeralPort; p <= maxEphemeralPort; p++ {
+		nic.conns[uint16(p)] = &packetConn{}
+	}
+
+	_, err := nic.Dial("udp", "10.0.0.2:4242")
+	assert.ErrorIs(t, err, errNoFreePort)
+	assert.Len(t, nic.conns, maxEphemeralPort-minEphemeralPort+1)
+}
+
 func TestNICPortReusableAfterClose(t *testing.T) {
 	nic := NewNIC(netip.MustParseAddr("10.0.0.1"), nil)
 
