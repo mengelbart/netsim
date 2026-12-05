@@ -7,12 +7,14 @@ import (
 	"github.com/mengelbart/netsim"
 )
 
+// mtu is the maximum packet size in bytes assumed by the queue.
+const mtu = 1200
+
 type dualPi2 struct {
 	k  float64
 	cq *internalQueue
 	lq *internalQueue
 
-	mtu   int
 	limit int
 
 	p_CL float64
@@ -51,7 +53,6 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 		cq:        newInternalQueue(),
 		lq:        newInternalQueue(),
 		limit:     maxLinkRate / 8 / 4, // bytes sent in 250 ms at maxLinkRate bit/s
-		mtu:       1200,
 		scheduler: newWrr(),
 
 		// ramp
@@ -74,7 +75,7 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 }
 
 func (q *dualPi2) push(pkt *packet) {
-	if q.lq.byt()+q.cq.byt()+q.mtu > q.limit {
+	if q.lq.byt()+q.cq.byt()+mtu > q.limit {
 		// drop
 		return
 	}

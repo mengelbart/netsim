@@ -102,7 +102,6 @@ func (nd *Node) run() {
 
 func (nd *Node) nextSent() time.Time {
 	// TODO: currently we check for MTU independent of actual packet size
-	mtu := 1200
 	n := min(mtu, nd.limiter.Burst())
 
 	now := time.Now()
