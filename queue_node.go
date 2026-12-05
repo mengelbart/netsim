@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ErrNodeClosed is returned when writing to a closed node.
+var ErrNodeClosed = errors.New("node closed")
+
 type queuedPacket struct {
 	payload []byte
 	info    PacketInfo
@@ -65,7 +68,7 @@ func (n *QueueNode) Link(pw PacketWriter) PacketWriter {
 			writer:  pw,
 		}:
 		case <-n.close:
-			return 0, errors.New("node closed")
+			return 0, ErrNodeClosed
 		}
 
 		return len(b), nil
