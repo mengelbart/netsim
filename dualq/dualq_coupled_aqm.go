@@ -52,6 +52,10 @@ func NewRateQueue(bitrate float64, burst int) netsim.Node {
 
 func (nd *Node) Link(pw netsim.PacketWriter) netsim.PacketWriter {
 	return netsim.PacketWriterFunc(func(b []byte, a netsim.PacketInfo) (int, error) {
+		// Packets larger than the burst can never be sent by the limiter.
+		if len(b) > nd.limiter.Burst() {
+			return len(b), nil
+		}
 		pkt := &packet{
 			payload: make([]byte, len(b)),
 			info:    a,
@@ -99,12 +103,13 @@ func (nd *Node) run() {
 func (nd *Node) nextSent() time.Time {
 	// TODO: currently we check for MTU independent of actual packet size
 	mtu := 1200
+	n := min(mtu, nd.limiter.Burst())
 
 	now := time.Now()
-	if nd.limiter.TokensAt(now) > float64(mtu) {
+	if nd.limiter.TokensAt(now) >= float64(n) {
 		return now
 	}
-	res := nd.limiter.ReserveN(now, mtu)
+	res := nd.limiter.ReserveN(now, n)
 	delay := res.Delay()
 	res.Cancel()
 	return now.Add(delay)
