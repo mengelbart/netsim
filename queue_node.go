@@ -22,22 +22,18 @@ type queue interface {
 }
 
 type QueueNode struct {
-	lock    sync.Mutex
-	queue   queue
-	packets chan *queuedPacket
-	close   chan struct{}
-	closed  bool
-	wg      sync.WaitGroup
+	queue     queue
+	packets   chan *queuedPacket
+	close     chan struct{}
+	closeOnce sync.Once
+	wg        sync.WaitGroup
 }
 
 func NewQueueNode(q queue) *QueueNode {
 	qn := &QueueNode{
-		lock:    sync.Mutex{},
 		queue:   q,
 		packets: make(chan *queuedPacket),
 		close:   make(chan struct{}),
-		closed:  false,
-		wg:      sync.WaitGroup{},
 	}
 	qn.wg.Go(qn.run)
 	return qn
@@ -68,12 +64,6 @@ func (n *QueueNode) run() {
 }
 
 func (n *QueueNode) schedule() bool {
-	n.lock.Lock()
-	if n.closed {
-		n.lock.Unlock()
-		return false
-	}
-	n.lock.Unlock()
 	var timer <-chan time.Time
 
 	if !n.queue.empty() {
@@ -96,14 +86,9 @@ func (n *QueueNode) schedule() bool {
 }
 
 func (n *QueueNode) Close() error {
-	n.lock.Lock()
-	defer n.lock.Unlock()
-
-	defer n.wg.Wait()
-	if n.closed {
-		return nil
-	}
-	n.closed = true
-	close(n.close)
+	n.closeOnce.Do(func() {
+		close(n.close)
+	})
+	n.wg.Wait()
 	return nil
 }
