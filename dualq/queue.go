@@ -1,7 +1,6 @@
 package dualq
 
 import (
-	"math"
 	"time"
 
 	"github.com/mengelbart/netsim"
@@ -160,8 +159,8 @@ func (q *dualPi2) update() {
 	q.pPrime = q.pPrime + q.alpha*(curq.Seconds()-q.target.Seconds()) + q.beta*(curq.Seconds()-q.prevq.Seconds())
 	q.pPrime = min(max(q.pPrime, 0), 1)
 
-	q.pCL = q.k * q.pPrime       // Coupled L4S prob = base prob * coupling factor
-	q.pC = math.Pow(q.pPrime, 2) // Classic prob = (base prob)^2
+	q.pCL = q.k * q.pPrime     // Coupled L4S prob = base prob * coupling factor
+	q.pC = q.pPrime * q.pPrime // Classic prob = (base prob)^2
 
 	q.prevq = curq
 }

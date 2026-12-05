@@ -101,9 +101,9 @@ func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net
 	defer cancel()
 
 	serverTransport := quic.Transport{Conn: serverConn}
-	defer serverTransport.Close()
+	defer func() { _ = serverTransport.Close() }()
 	clientTransport := quic.Transport{Conn: clientConn}
-	defer clientTransport.Close()
+	defer func() { _ = clientTransport.Close() }()
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -117,19 +117,19 @@ func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net
 		if err != nil {
 			return
 		}
-		defer listener.Close()
+		defer func() { _ = listener.Close() }()
 		conn, err := listener.Accept(ctx)
 		assert.NoError(t, err)
 		if err != nil {
 			return
 		}
-		defer conn.CloseWithError(0, "by")
+		defer func() { _ = conn.CloseWithError(0, "by") }()
 		stream, err := conn.AcceptStream(ctx)
 		assert.NoError(t, err)
 		if err != nil {
 			return
 		}
-		defer stream.Close()
+		defer func() { _ = stream.Close() }()
 		_, err = io.Copy(io.Discard, stream)
 		assert.ErrorIs(t, err, &quic.StreamError{
 			StreamID:  stream.StreamID(),
@@ -150,13 +150,13 @@ func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net
 	if err != nil {
 		return
 	}
-	defer conn.CloseWithError(0, "bye")
+	defer func() { _ = conn.CloseWithError(0, "bye") }()
 	stream, err := conn.OpenStream()
 	assert.NoError(t, err)
 	if err != nil {
 		return
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	buf := make([]byte, 1_500_000)
 	end := time.Now().Add(d)

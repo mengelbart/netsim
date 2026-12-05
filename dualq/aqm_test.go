@@ -1,7 +1,6 @@
 package dualq
 
 import (
-	"math"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -282,7 +281,7 @@ func TestPopL4SOverloadSaturation(t *testing.T) {
 	q := newDualPi2(1_000_000)
 	q.pPrime = 0.5
 	q.pCL = q.k * q.pPrime
-	q.pC = math.Pow(q.pPrime, 2)
+	q.pC = q.pPrime * q.pPrime
 	require.GreaterOrEqual(t, q.pCL, q.pLmax)
 	pushAged(q, 100, 100, netsim.ECNECT1, 0)
 	n := 0

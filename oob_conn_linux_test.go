@@ -22,7 +22,7 @@ var allECN = []ECN{ECNNonECT, ECNECT1, ECNECT0, ECNCE}
 func newOOBPair(t *testing.T, a, b string) (*OOBConn, *OOBConn) {
 	t.Helper()
 	n := NewNet([]Node{}, []Node{})
-	t.Cleanup(func() { n.Close() })
+	t.Cleanup(func() { _ = n.Close() })
 	aAddr := netip.MustParseAddrPort(a)
 	bAddr := netip.MustParseAddrPort(b)
 	sender, err := n.NIC(LeftLocation, aAddr.Addr()).Dial("udp", b)
