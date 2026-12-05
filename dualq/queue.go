@@ -1,9 +1,7 @@
 package dualq
 
 import (
-	"context"
 	"math"
-	"sync"
 	"time"
 
 	"github.com/mengelbart/netsim"
@@ -17,7 +15,6 @@ type dualPi2 struct {
 	mtu   int
 	limit int
 
-	mtx  sync.Mutex // protect p_CL and p_C
 	p_CL float64
 	p_C  float64
 
@@ -108,9 +105,7 @@ func (q *dualPi2) pop() *packet {
 				} else {
 					p_prime_L = 0 // Suppress marking 1 pkt queue
 				}
-				q.mtx.Lock()
 				p_L := max(p_prime_L, q.p_CL) // Combining function
-				q.mtx.Unlock()
 
 				var mark bool
 				q.lq.recurCount, mark = recur(q.lq.recurCount, p_L)
@@ -120,17 +115,13 @@ func (q *dualPi2) pop() *packet {
 			} else { // overload saturation
 				var mark, drop bool
 
-				q.mtx.Lock()
 				q.lq.recurCount, drop = recur(q.lq.recurCount, q.p_C)
-				q.mtx.Unlock()
 
 				if drop { // probability p_C = p'^2
 					continue // revert to Classic drop due to overload
 				}
 
-				q.mtx.Lock()
 				q.lq.recurCount, mark = recur(q.lq.recurCount, q.p_C)
-				q.mtx.Unlock()
 
 				if mark { // probability p_CL = k * p'
 					pkt.mark() // linear marking of remaining packets
@@ -143,9 +134,7 @@ func (q *dualPi2) pop() *packet {
 			pkt := q.cq.pop()
 			var mark bool
 
-			q.mtx.Lock()
 			q.cq.recurCount, mark = recur(q.cq.recurCount, q.p_C)
-			q.mtx.Unlock()
 
 			if mark { // probability p_C = p'^2
 				if pkt.info.ECN == netsim.ECNNonECT || q.p_C >= q.pCmax { // ECN field = not-ECT OR Overload disables ECN
@@ -172,27 +161,10 @@ func (q *dualPi2) update() {
 	q.p_prime = q.p_prime + q.alpha*(curq.Seconds()-q.target.Seconds()) + q.beta*(curq.Seconds()-q.prevq.Seconds())
 	q.p_prime = min(max(q.p_prime, 0), 1)
 
-	q.mtx.Lock()
 	q.p_CL = q.k * q.p_prime       // Coupled L4S prob = base prob * coupling factor
 	q.p_C = math.Pow(q.p_prime, 2) // Classic prob = (base prob)^2
-	q.mtx.Unlock()
 
 	q.prevq = curq
-}
-
-func (q *dualPi2) RunUpdates(ctx context.Context) {
-	ticker := time.NewTicker(q.tUpdate)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-
-		q.update()
-	}
 }
 
 // laqm is Native L4S AQM

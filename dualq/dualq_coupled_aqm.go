@@ -70,9 +70,8 @@ func (nd *Node) Link(pw netsim.PacketWriter) netsim.PacketWriter {
 func (nd *Node) run() {
 	queue := newDualPi2(int(nd.linkRate))
 
-	nd.wg.Go(func() {
-		queue.RunUpdates(nd.ctx)
-	})
+	ticker := time.NewTicker(queue.tUpdate)
+	defer ticker.Stop()
 
 	for {
 		var timer <-chan time.Time
@@ -83,6 +82,8 @@ func (nd *Node) run() {
 		select {
 		case <-nd.ctx.Done():
 			return
+		case <-ticker.C:
+			queue.update()
 		case pkt := <-nd.queue:
 			queue.push(pkt)
 		case <-timer:
