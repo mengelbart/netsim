@@ -45,8 +45,11 @@ func (n *NIC) Dial(network, address string) (*packetConn, error) {
 		return nil, err
 	}
 	var localPort uint16
-	for _, ok := n.conns[localPort]; localPort < 1024 || ok; {
-		localPort = uint16(rand.IntN(65535))
+	for {
+		localPort = uint16(1024 + rand.IntN(65536-1024))
+		if _, ok := n.conns[localPort]; !ok {
+			break
+		}
 	}
 	localAddrPort := netip.AddrPortFrom(n.address, localPort)
 	pc := newPacketConn(n.writer, net.UDPAddrFromAddrPort(localAddrPort), net.UDPAddrFromAddrPort(remoteAddrPort))
