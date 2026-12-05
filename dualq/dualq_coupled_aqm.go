@@ -27,12 +27,14 @@ type Node struct {
 
 	limiter  *rate.Limiter
 	linkRate float64
+	aqm      *dualPi2
 }
 
 func (nd *Node) TcLog() netsim.TcLogData {
 	return netsim.TcLogData{
 		Bandwidth: nd.linkRate,
 		Burst:     nd.limiter.Burst(),
+		Limit:     nd.aqm.limit,
 	}
 }
 
@@ -45,6 +47,7 @@ func NewRateQueue(bitrate float64, burst int) netsim.Node {
 		wg:        sync.WaitGroup{},
 		limiter:   rate.NewLimiter(rate.Limit(bitrate/8), burst), // convert bit/s byte/s
 		linkRate:  bitrate,
+		aqm:       newDualPi2(int(bitrate)),
 	}
 	w.wg.Go(w.run)
 	return w
@@ -72,7 +75,7 @@ func (nd *Node) Link(pw netsim.PacketWriter) netsim.PacketWriter {
 }
 
 func (nd *Node) run() {
-	queue := newDualPi2(int(nd.linkRate))
+	queue := nd.aqm
 
 	ticker := time.NewTicker(queue.tUpdate)
 	defer ticker.Stop()
