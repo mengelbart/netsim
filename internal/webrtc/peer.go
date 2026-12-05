@@ -8,12 +8,18 @@ import (
 	"time"
 
 	"github.com/mengelbart/syncodec"
+	"github.com/pion/bwe/gcc"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/pacing"
+	"github.com/pion/interceptor/pkg/rtpfb"
 	"github.com/pion/transport/v5/vnet"
 	pionwebrtc "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
+
+// pacingFactor is the ratio of pacing rate to target bitrate.
+const pacingFactor = 1.5
 
 // vnetMu serializes vnet.NewNet, which updates a global MAC counter unsynchronized.
 var vnetMu sync.Mutex
@@ -24,16 +30,59 @@ type ReceiverStats struct {
 	Bytes   int
 }
 
+// SenderOption configures RunSender.
+type SenderOption func(*senderConfig)
+
+type senderConfig struct {
+	onTargetBitrate func(bps int)
+}
+
+// WithTargetBitrateHandler sets f to be called with every new GCC target
+// bitrate in bit/s. f is called from a separate goroutine.
+func WithTargetBitrateHandler(f func(bps int)) SenderOption {
+	return func(c *senderConfig) { c.onTargetBitrate = f }
+}
+
 // RunSender offers a VP8 video track over conn, sends the frames of gen for
 // duration d once the connection is established and then closes the
-// connection.
-func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen syncodec.Generator, d time.Duration) error {
-	pc, mux, err := newPeerConnection(conn)
+// connection. GCC starts at the initial target bitrate of gen, is bounded by
+// its rate range and sets its target bitrate.
+func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen syncodec.Generator, d time.Duration, opts ...SenderOption) error {
+	var cfg senderConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	initialBitrate := gen.RequestedTargetBitrate()
+	minBitrate, maxBitrate := gen.RateRange()
+	controller, err := gcc.NewSendSideController(initialBitrate, minBitrate, maxBitrate)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = mux.Close() }()
-	defer func() { _ = pc.Close() }()
+	pacer := pacing.NewInterceptor(pacing.InitialRate(int(pacingFactor * float64(initialBitrate))))
+	pc, mux, err := newPeerConnection(conn, func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
+		return configureCongestionControl(m, ir, pacer)
+	})
+	if err != nil {
+		return err
+	}
+	var feedback sync.WaitGroup
+	defer func() {
+		_ = pc.Close()
+		feedback.Wait()
+		_ = mux.Close()
+	}()
+
+	runCtx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	var w *trackWriter
+	var driver *syncodec.Driver
+	onTargetBitrate := func(bps int) {
+		driver.SetTargetBitrate(bps)
+		pacer.SetRate(pc.ID(), int(pacingFactor*float64(bps)))
+		if cfg.onTargetBitrate != nil {
+			cfg.onTargetBitrate(bps)
+		}
+	}
 
 	connected, failed := watchState(pc)
 
@@ -49,7 +98,9 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	if err != nil {
 		return err
 	}
-	go drainRTCP(sender)
+	w = &trackWriter{track: track, cancel: cancel}
+	driver = syncodec.NewDriver(gen, w)
+	feedback.Go(func() { readFeedback(sender, controller, onTargetBitrate) })
 
 	offer, err := pc.CreateOffer(nil)
 	if err != nil {
@@ -77,9 +128,6 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 		return ctx.Err()
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, d)
-	defer cancel()
-	w := &trackWriter{track: track, cancel: cancel}
 	go func() {
 		select {
 		case <-failed:
@@ -87,7 +135,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 		case <-runCtx.Done():
 		}
 	}()
-	if err := syncodec.NewDriver(gen, w).Run(runCtx); err != nil {
+	if err := driver.Run(runCtx); err != nil {
 		return err
 	}
 	if w.err != nil {
@@ -130,7 +178,7 @@ func (w *trackWriter) WriteFrame(f syncodec.Frame) {
 // until the connection closes, fails or ctx is done.
 func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler) (ReceiverStats, error) {
 	var stats ReceiverStats
-	pc, mux, err := newPeerConnection(conn)
+	pc, mux, err := newPeerConnection(conn, nil)
 	if err != nil {
 		return stats, err
 	}
@@ -199,13 +247,22 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler) (Receiv
 }
 
 // newPeerConnection creates a PeerConnection whose only ICE candidate is the
-// host candidate of conn.
-func newPeerConnection(conn net.PacketConn) (*pionwebrtc.PeerConnection, *ice.UDPMuxDefault, error) {
+// host candidate of conn. If configure is not nil, it registers interceptors
+// before the default interceptors.
+func newPeerConnection(
+	conn net.PacketConn,
+	configure func(*pionwebrtc.MediaEngine, *interceptor.Registry) error,
+) (*pionwebrtc.PeerConnection, *ice.UDPMuxDefault, error) {
 	m := &pionwebrtc.MediaEngine{}
 	if err := m.RegisterDefaultCodecs(); err != nil {
 		return nil, nil, err
 	}
 	ir := &interceptor.Registry{}
+	if configure != nil {
+		if err := configure(m, ir); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := pionwebrtc.RegisterDefaultInterceptors(m, ir); err != nil {
 		return nil, nil, err
 	}
@@ -269,12 +326,39 @@ func watchState(pc *pionwebrtc.PeerConnection) (connected, done <-chan struct{})
 	return c, d
 }
 
-// drainRTCP reads RTCP from sender so that interceptors process it.
-func drainRTCP(sender *pionwebrtc.RTPSender) {
+// configureCongestionControl registers the sender side interceptors for GCC:
+// feedback aggregation, pacing and TWCC sequence numbers, in wire-to-track
+// order.
+func configureCongestionControl(m *pionwebrtc.MediaEngine, ir *interceptor.Registry, pacer *pacing.InterceptorFactory) error {
+	fb, err := rtpfb.NewInterceptor()
+	if err != nil {
+		return err
+	}
+	ir.Add(fb)
+	ir.Add(pacer)
+	return pionwebrtc.ConfigureTWCCHeaderExtensionSender(m, ir)
+}
+
+// readFeedback reads RTCP from sender, feeds TWCC feedback reports into
+// controller and calls onTargetBitrate with each new target bitrate.
+func readFeedback(sender *pionwebrtc.RTPSender, controller *gcc.SendSideController, onTargetBitrate func(bps int)) {
 	buf := make([]byte, 1500)
 	for {
-		if _, _, err := sender.Read(buf); err != nil {
+		_, attr, err := sender.Read(buf)
+		if err != nil {
 			return
 		}
+		report, ok := attr.Get(rtpfb.CCFBAttributesKey).(rtpfb.Report)
+		if !ok {
+			continue
+		}
+		for _, pr := range report.PacketReports {
+			if pr.Arrived {
+				controller.OnAck(pr.SequenceNumber, pr.Size, pr.Departure, pr.Arrival)
+			} else {
+				controller.OnLoss()
+			}
+		}
+		onTargetBitrate(controller.OnFeedback(report.Arrival, report.RTT))
 	}
 }

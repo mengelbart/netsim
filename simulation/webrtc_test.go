@@ -61,7 +61,16 @@ func TestWebRTC(t *testing.T) {
 					syncodec.WithSeed(1),
 				)
 				assert.NoError(t, err)
-				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second))
+				start := time.Now()
+				var lastLog time.Time
+				logTargetBitrate := func(bps int) {
+					if now := time.Now(); now.Sub(lastLog) >= time.Second {
+						lastLog = now
+						t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
+					}
+				}
+				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second,
+					webrtc.WithTargetBitrateHandler(logTargetBitrate)))
 				wg.Wait()
 				assert.Greater(t, stats.Packets, 0)
 				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
