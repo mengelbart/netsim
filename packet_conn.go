@@ -26,6 +26,7 @@ type packetConn struct {
 
 	closed   bool
 	closedCh chan struct{}
+	onClose  func() // called once by Close without holding lock
 }
 
 func newPacketConn(w PacketWriter, local, remote net.Addr) *packetConn {
@@ -73,12 +74,16 @@ func (p *packetConn) Write(b []byte) (n int, err error) {
 // Close implements net.PacketConn.
 func (p *packetConn) Close() error {
 	p.lock.Lock()
-	defer p.lock.Unlock()
 	if p.closed {
+		p.lock.Unlock()
 		return nil
 	}
 	p.closed = true
 	close(p.closedCh)
+	p.lock.Unlock()
+	if p.onClose != nil {
+		p.onClose()
+	}
 	return nil
 }
 

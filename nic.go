@@ -35,7 +35,7 @@ func (n *NIC) ListenPacket(network string, address string) (*packetConn, error) 
 	}
 	local := net.UDPAddrFromAddrPort(localAddrPort)
 	pc := newPacketConn(n.writer, local, nil)
-	n.conns[localAddrPort.Port()] = pc
+	n.addConn(localAddrPort.Port(), pc)
 	return pc, nil
 }
 
@@ -53,8 +53,17 @@ func (n *NIC) Dial(network, address string) (*packetConn, error) {
 	}
 	localAddrPort := netip.AddrPortFrom(n.address, localPort)
 	pc := newPacketConn(n.writer, net.UDPAddrFromAddrPort(localAddrPort), net.UDPAddrFromAddrPort(remoteAddrPort))
-	n.conns[localPort] = pc
+	n.addConn(localPort, pc)
 	return pc, nil
+}
+
+func (n *NIC) addConn(port uint16, pc *packetConn) {
+	pc.onClose = func() {
+		if n.conns[port] == pc {
+			delete(n.conns, port)
+		}
+	}
+	n.conns[port] = pc
 }
 
 func (n *NIC) write(b []byte, i PacketInfo) (int, error) {
