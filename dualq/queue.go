@@ -84,7 +84,7 @@ func (q *dualPi2) push(pkt *packet) {
 
 	//  timestamp(pkt)     % only needed if using the sojourn technique
 
-	if pkt.info.ECN == netsim.ECNECT0 || pkt.info.ECN == netsim.ECNCE {
+	if pkt.info.ECN == netsim.ECNECT1 || pkt.info.ECN == netsim.ECNCE {
 		q.lq.push(pkt)
 	} else {
 		q.cq.push(pkt)
