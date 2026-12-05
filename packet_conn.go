@@ -22,7 +22,7 @@ type packetConn struct {
 
 	readDeadline    time.Time
 	writeDeadline   time.Time
-	deadlineUpdated chan struct{}
+	readDeadlineSet chan struct{} // closed and replaced when readDeadline changes
 
 	closed   bool
 	closedCh chan struct{}
@@ -36,7 +36,7 @@ func newPacketConn(w PacketWriter, local, remote net.Addr) *packetConn {
 		localAddr:       local,
 		remoteAddr:      remote,
 		readDeadline:    time.Time{},
-		deadlineUpdated: make(chan struct{}),
+		readDeadlineSet: make(chan struct{}),
 		closedCh:        make(chan struct{}),
 	}
 }
@@ -89,43 +89,69 @@ func (p *packetConn) LocalAddr() net.Addr {
 
 // ReadFrom implements net.PacketConn.
 func (p *packetConn) ReadFrom(b []byte) (int, net.Addr, error) {
-	p.lock.Lock()
-	if p.closed {
-		p.lock.Unlock()
-		return 0, nil, net.ErrClosed
-	}
-	deadline := p.readDeadline
-	p.lock.Unlock()
-
-	var pkt packet
-	var timer <-chan time.Time
-	if !deadline.IsZero() {
-		timer = time.After(time.Until(deadline))
-	}
-
-	select {
-	case pkt = <-p.queue:
-	case <-p.closedCh:
-		return 0, nil, net.ErrClosed
-	case <-p.deadlineUpdated:
-		return p.ReadFrom(b)
-	case <-timer:
-		return 0, nil, os.ErrDeadlineExceeded
+	pkt, err := p.readPacket()
+	if err != nil {
+		return 0, nil, err
 	}
 	n := copy(b, pkt.payload)
 	return n, pkt.info.Src, nil
+}
+
+func (p *packetConn) readPacket() (packet, error) {
+	for {
+		p.lock.Lock()
+		if p.closed {
+			p.lock.Unlock()
+			return packet{}, net.ErrClosed
+		}
+		deadline := p.readDeadline
+		deadlineSet := p.readDeadlineSet
+		p.lock.Unlock()
+
+		var timeout <-chan time.Time
+		var timer *time.Timer
+		if !deadline.IsZero() {
+			d := time.Until(deadline)
+			if d <= 0 {
+				return packet{}, os.ErrDeadlineExceeded
+			}
+			timer = time.NewTimer(d)
+			timeout = timer.C
+		}
+
+		select {
+		case pkt := <-p.queue:
+			stopTimer(timer)
+			return pkt, nil
+		case <-p.closedCh:
+			stopTimer(timer)
+			return packet{}, net.ErrClosed
+		case <-deadlineSet:
+			stopTimer(timer)
+		case <-timeout:
+			return packet{}, os.ErrDeadlineExceeded
+		}
+	}
+}
+
+func stopTimer(t *time.Timer) {
+	if t != nil {
+		t.Stop()
+	}
+}
+
+func (p *packetConn) setReadDeadlineLocked(t time.Time) {
+	p.readDeadline = t
+	close(p.readDeadlineSet)
+	p.readDeadlineSet = make(chan struct{})
 }
 
 // SetDeadline implements net.PacketConn.
 func (p *packetConn) SetDeadline(t time.Time) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
-	p.readDeadline = t
+	p.setReadDeadlineLocked(t)
 	p.writeDeadline = t
-	select {
-	case p.deadlineUpdated <- struct{}{}:
-	default:
-	}
 	return nil
 }
 
@@ -133,11 +159,7 @@ func (p *packetConn) SetDeadline(t time.Time) error {
 func (p *packetConn) SetReadDeadline(t time.Time) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
-	p.readDeadline = t
-	select {
-	case p.deadlineUpdated <- struct{}{}:
-	default:
-	}
+	p.setReadDeadlineLocked(t)
 	return nil
 }
 
