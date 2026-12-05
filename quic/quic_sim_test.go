@@ -40,7 +40,7 @@ func pathFactoryFunc(delay time.Duration, bandwidth float64, burst, queueSize in
 func TestQUIC(t *testing.T) {
 	bw := float64(1_250_000) // bit/s
 	owd := 20 * time.Millisecond
-	bdp := int(2 * bw * owd.Seconds())
+	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
 	cases := []struct {
 		name     string
 		forward  pathFactory
