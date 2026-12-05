@@ -2,6 +2,7 @@ package netsim
 
 import (
 	"fmt"
+	netpkg "net"
 	"net/netip"
 	"sync"
 	"testing"
@@ -28,6 +29,36 @@ func TestNetSim(t *testing.T) {
 	m, err := rightConn.Read(buf)
 	assert.NoError(t, err)
 	assert.Equal(t, m, n)
+}
+
+func TestNetCloseUnblocksReaders(t *testing.T) {
+	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
+	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))
+	leftConn, err := leftNic.Dial("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+	rightConn, err := rightNic.ListenPacket("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+
+	errCh := make(chan error, 2)
+	for _, c := range []*packetConn{leftConn, rightConn} {
+		go func() {
+			_, _, err := c.ReadFrom(make([]byte, 1500))
+			errCh <- err
+		}()
+	}
+
+	assert.NoError(t, net.Close())
+	for range 2 {
+		select {
+		case err := <-errCh:
+			assert.ErrorIs(t, err, netpkg.ErrClosed)
+		case <-time.After(time.Second):
+			t.Fatal("reader not unblocked by Net.Close")
+		}
+	}
+	assert.Empty(t, leftNic.conns)
+	assert.Empty(t, rightNic.conns)
 }
 
 func TestNetConcurrentSetupDuringTraffic(t *testing.T) {

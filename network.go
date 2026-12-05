@@ -3,9 +3,11 @@ package netsim
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -42,8 +44,18 @@ func NewNet(forward, backward []Node) *Net {
 	return net
 }
 
+// Close closes all NICs and the nodes of both paths.
 func (n *Net) Close() error {
+	n.nicsLock.RLock()
+	nics := slices.Collect(maps.Values(n.leftNICs))
+	nics = slices.AppendSeq(nics, maps.Values(n.rightNICs))
+	n.nicsLock.RUnlock()
+	var err error
+	for _, nic := range nics {
+		err = errors.Join(err, nic.Close())
+	}
 	return errors.Join(
+		err,
 		n.forwardPath.Close(),
 		n.backwardPath.Close(),
 	)

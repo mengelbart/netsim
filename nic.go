@@ -3,9 +3,11 @@ package netsim
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 )
 
@@ -74,6 +76,18 @@ func (n *NIC) addConnLocked(port uint16, pc *packetConn) {
 		}
 	}
 	n.conns[port] = pc
+}
+
+// Close closes all conns of the NIC.
+func (n *NIC) Close() error {
+	n.lock.RLock()
+	conns := slices.Collect(maps.Values(n.conns))
+	n.lock.RUnlock()
+	var err error
+	for _, c := range conns {
+		err = errors.Join(err, c.Close())
+	}
+	return err
 }
 
 func (n *NIC) write(b []byte, i PacketInfo) (int, error) {
