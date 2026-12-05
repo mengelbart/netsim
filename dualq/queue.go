@@ -68,7 +68,7 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 		rttMax:  rttMax,
 		pCmax:   min(1.0/math.Sqrt(k), 1.0),
 		tUpdate: tUpdate,
-		alpha:   0.1 * tUpdate.Seconds() / math.Sqrt(rttMax.Seconds()),
+		alpha:   0.1 * tUpdate.Seconds() / (rttMax.Seconds() * rttMax.Seconds()),
 		beta:    0.3 / rttMax.Seconds(),
 	}
 	q.maxThreshold = q.minThreshold + q.rangee

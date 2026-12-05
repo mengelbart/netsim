@@ -1,6 +1,7 @@
 package dualq
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -45,5 +46,15 @@ func TestPushClassifiesByECN(t *testing.T) {
 		if q.lq.len()+q.cq.len() != 1 {
 			t.Errorf("ECN %v: packet not queued", c.ecn)
 		}
+	}
+}
+
+func TestPIGains(t *testing.T) {
+	q := newDualPi2(1_000_000)
+	if math.Abs(q.alpha-0.15) > 1e-9 {
+		t.Errorf("alpha = %v, want 0.15", q.alpha)
+	}
+	if math.Abs(q.beta-3) > 1e-9 {
+		t.Errorf("beta = %v, want 3", q.beta)
 	}
 }
