@@ -65,7 +65,7 @@ func (nd *Node) Link(pw netsim.PacketWriter) netsim.PacketWriter {
 		select {
 		case nd.queue <- pkt:
 		case <-nd.ctx.Done(): // Abort if node is closed
-			return 0, context.Canceled
+			return 0, netsim.ErrNodeClosed
 		}
 		return n, nil
 	})

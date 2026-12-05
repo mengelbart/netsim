@@ -32,6 +32,6 @@ func TestQueueNodeCloseWhileWriting(t *testing.T) {
 
 		assert.NoError(t, qn.Close())
 		_, err := w.WritePacket(make([]byte, 100), PacketInfo{})
-		assert.Error(t, err)
+		assert.ErrorIs(t, err, ErrNodeClosed)
 	})
 }
