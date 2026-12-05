@@ -39,7 +39,8 @@ func TestDelayQueueNode(t *testing.T) {
 
 func TestRateQueueNode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		qn := NewQueueNode(NewRateQueue(10_000, 3000, 10, false))
+		const bitrate = 1_000_000
+		qn := NewQueueNode(NewRateQueue(bitrate, 1500, 15_000, false))
 		var w PacketWriter
 		var bytes int
 		start := time.Now()
@@ -58,6 +59,8 @@ func TestRateQueueNode(t *testing.T) {
 		assert.NoError(t, qn.Close())
 
 		duration := end.Sub(start)
-		assert.Less(t, float64(bytes)/duration.Seconds(), 1.1*float64(10_000/8))
+		throughput := float64(bytes) / duration.Seconds()
+		assert.Greater(t, throughput, 0.9*bitrate/8)
+		assert.Less(t, throughput, 1.1*bitrate/8)
 	})
 }
