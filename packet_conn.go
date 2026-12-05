@@ -37,6 +37,7 @@ func newPacketConn(w PacketWriter, local, remote net.Addr) *packetConn {
 		remoteAddr:      remote,
 		readDeadline:    time.Time{},
 		deadlineUpdated: make(chan struct{}),
+		closedCh:        make(chan struct{}),
 	}
 }
 
