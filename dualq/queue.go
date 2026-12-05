@@ -170,6 +170,7 @@ func (q *dualPi2) update() {
 	curq := max(q.cq.time(), q.lq.time()) // use greatest queuing time
 
 	q.p_prime = q.p_prime + q.alpha*(curq.Seconds()-q.target.Seconds()) + q.beta*(curq.Seconds()-q.prevq.Seconds())
+	q.p_prime = min(max(q.p_prime, 0), 1)
 
 	q.mtx.Lock()
 	q.p_CL = q.k * q.p_prime       // Coupled L4S prob = base prob * coupling factor
