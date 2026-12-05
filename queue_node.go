@@ -10,49 +10,44 @@ import (
 // ErrNodeClosed is returned when writing to a closed node.
 var ErrNodeClosed = errors.New("node closed")
 
-type queuedPacket struct {
-	payload []byte
-	info    PacketInfo
+// QueuedPacket is a packet held by a Queue.
+type QueuedPacket struct {
+	Payload []byte
+	Info    PacketInfo
 	writer  PacketWriter
 	due     time.Time
 }
 
-type queue interface {
-	push(*queuedPacket)
-	pop() *queuedPacket
-	empty() bool
-	next() time.Time
+// Queue holds packets for a QueueNode. QueueNode calls Pop when the time
+// returned by Next has passed. Pop may return nil if no packet is ready. A
+// Queue that implements TcLogProvider provides the TcLog data of its
+// QueueNode.
+type Queue interface {
+	Push(*QueuedPacket)
+	Pop() *QueuedPacket
+	Empty() bool
+	Next() time.Time
 }
 
 type QueueNode struct {
-	queue     queue
-	packets   chan *queuedPacket
+	queue     Queue
+	packets   chan *QueuedPacket
 	close     chan struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
 }
 
 func (n *QueueNode) TcLog() TcLogData {
-	switch q := n.queue.(type) {
-	case *DelayQueue:
-		return TcLogData{
-			Delay: q.delay.Microseconds(),
-		}
-	case *RateQueue:
-		return TcLogData{
-			Bandwidth: float64(q.limiter.Limit()) * 8,
-			Burst:     q.limiter.Burst(),
-			Limit:     q.queueSize,
-		}
-	default:
-		return TcLogData{}
+	if p, ok := n.queue.(TcLogProvider); ok {
+		return p.TcLog()
 	}
+	return TcLogData{}
 }
 
-func NewQueueNode(q queue) *QueueNode {
+func NewQueueNode(q Queue) *QueueNode {
 	qn := &QueueNode{
 		queue:   q,
-		packets: make(chan *queuedPacket),
+		packets: make(chan *QueuedPacket),
 		close:   make(chan struct{}),
 	}
 	qn.wg.Go(qn.run)
@@ -62,9 +57,9 @@ func NewQueueNode(q queue) *QueueNode {
 func (n *QueueNode) Link(pw PacketWriter) PacketWriter {
 	return PacketWriterFunc(func(b []byte, pi PacketInfo) (int, error) {
 		select {
-		case n.packets <- &queuedPacket{
-			payload: slices.Clone(b),
-			info:    pi,
+		case n.packets <- &QueuedPacket{
+			Payload: slices.Clone(b),
+			Info:    pi,
 			writer:  pw,
 		}:
 		case <-n.close:
@@ -86,17 +81,17 @@ func (n *QueueNode) run() {
 func (n *QueueNode) schedule() bool {
 	var timer <-chan time.Time
 
-	if !n.queue.empty() {
-		timer = time.After(time.Until(n.queue.next()))
+	if !n.queue.Empty() {
+		timer = time.After(time.Until(n.queue.Next()))
 	}
 
 	select {
 	case pkt := <-n.packets:
-		n.queue.push(pkt)
+		n.queue.Push(pkt)
 	case <-timer:
-		pkt := n.queue.pop()
+		pkt := n.queue.Pop()
 		if pkt != nil {
-			_, _ = pkt.writer.WritePacket(pkt.payload, pkt.info)
+			_, _ = pkt.writer.WritePacket(pkt.Payload, pkt.Info)
 		}
 
 	case <-n.close:
