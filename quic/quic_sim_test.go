@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"io"
 	"math/big"
+	"net"
 	"net/netip"
 	"sync"
 	"testing"
@@ -71,95 +72,105 @@ func TestQUIC(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-
-				net := netsim.NewNet(tc.forward(), tc.backward())
-
-				left := net.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1"))
-				leftConn, err := left.ListenPacket("udp", "10.0.0.1:8080")
-				assert.NoError(t, err)
-
-				right := net.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.2"))
-				rightConn, err := right.Dial("udp", "10.0.0.1:8080")
-				assert.NoError(t, err)
-
-				serverTransport := quic.Transport{Conn: leftConn}
-				defer serverTransport.Close()
-				clientTransport := quic.Transport{Conn: rightConn}
-				defer clientTransport.Close()
-
-				var wg sync.WaitGroup
-				wg.Go(func() {
-					listener, err := serverTransport.Listen(
-						generateTLSConfig(),
-						&quic.Config{
-							Tracer: qlog.DefaultConnectionTracer,
-						},
-					)
-					assert.NoError(t, err)
-					if err != nil {
-						return
-					}
-					defer listener.Close()
-					conn, err := listener.Accept(ctx)
-					assert.NoError(t, err)
-					if err != nil {
-						return
-					}
-					defer conn.CloseWithError(0, "by")
-					stream, err := conn.AcceptStream(ctx)
-					assert.NoError(t, err)
-					if err != nil {
-						return
-					}
-					defer stream.Close()
-					_, err = io.Copy(io.Discard, stream)
-					assert.ErrorIs(t, err, &quic.StreamError{
-						StreamID:  stream.StreamID(),
-						ErrorCode: 0,
-						Remote:    true,
-					})
-				})
-
-				conn, err := clientTransport.Dial(
-					ctx,
-					rightConn.RemoteAddr(),
-					&tls.Config{InsecureSkipVerify: true, NextProtos: []string{"simtest"}},
-					&quic.Config{
-						Tracer: qlog.DefaultConnectionTracer,
-					},
-				)
-				assert.NoError(t, err)
-				if err != nil {
-					return
-				}
-				defer conn.CloseWithError(0, "bye")
-				stream, err := conn.OpenStream()
-				assert.NoError(t, err)
-				if err != nil {
-					return
-				}
-				defer stream.Close()
-
-				buf := make([]byte, 1_500_000)
-				end := time.Now().Add(10 * time.Second)
-				for time.Now().Before(end) {
-					_, err := stream.Write(buf)
-					assert.NoError(t, err)
-					if err != nil {
-						break
-					}
-				}
-				stream.CancelWrite(0)
-
-				cancel()
-				wg.Wait()
-				assert.NoError(t, net.Close())
+				n := netsim.NewNet(tc.forward(), tc.backward())
+				serverConn, clientConn := newConnPair(t, n)
+				runTransfer(t, serverConn, clientConn, clientConn.RemoteAddr(), 10*time.Second)
+				assert.NoError(t, n.Close())
 				synctest.Wait()
 			})
 		})
 	}
+}
+
+func newConnPair(t *testing.T, n *netsim.Net) (server, client *netsim.PacketConn) {
+	t.Helper()
+	left := n.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1"))
+	server, err := left.ListenPacket("udp", "10.0.0.1:8080")
+	assert.NoError(t, err)
+	right := n.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.2"))
+	client, err = right.Dial("udp", "10.0.0.1:8080")
+	assert.NoError(t, err)
+	return server, client
+}
+
+// runTransfer runs a QUIC server on serverConn and a client on clientConn
+// that sends data to the server for duration d.
+func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net.Addr, d time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	serverTransport := quic.Transport{Conn: serverConn}
+	defer serverTransport.Close()
+	clientTransport := quic.Transport{Conn: clientConn}
+	defer clientTransport.Close()
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		listener, err := serverTransport.Listen(
+			generateTLSConfig(),
+			&quic.Config{
+				Tracer: qlog.DefaultConnectionTracer,
+			},
+		)
+		assert.NoError(t, err)
+		if err != nil {
+			return
+		}
+		defer listener.Close()
+		conn, err := listener.Accept(ctx)
+		assert.NoError(t, err)
+		if err != nil {
+			return
+		}
+		defer conn.CloseWithError(0, "by")
+		stream, err := conn.AcceptStream(ctx)
+		assert.NoError(t, err)
+		if err != nil {
+			return
+		}
+		defer stream.Close()
+		_, err = io.Copy(io.Discard, stream)
+		assert.ErrorIs(t, err, &quic.StreamError{
+			StreamID:  stream.StreamID(),
+			ErrorCode: 0,
+			Remote:    true,
+		})
+	})
+
+	conn, err := clientTransport.Dial(
+		ctx,
+		remote,
+		&tls.Config{InsecureSkipVerify: true, NextProtos: []string{"simtest"}},
+		&quic.Config{
+			Tracer: qlog.DefaultConnectionTracer,
+		},
+	)
+	assert.NoError(t, err)
+	if err != nil {
+		return
+	}
+	defer conn.CloseWithError(0, "bye")
+	stream, err := conn.OpenStream()
+	assert.NoError(t, err)
+	if err != nil {
+		return
+	}
+	defer stream.Close()
+
+	buf := make([]byte, 1_500_000)
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		_, err := stream.Write(buf)
+		assert.NoError(t, err)
+		if err != nil {
+			break
+		}
+	}
+	stream.CancelWrite(0)
+
+	cancel()
+	wg.Wait()
 }
 
 func generateTLSConfig() *tls.Config {
