@@ -30,13 +30,13 @@ func (q *RateQueue) Push(pkt *QueuedPacket) {
 		return
 	}
 	if q.headDrop {
-		for q.currentSize+len(pkt.Payload) >= q.queueSize && len(q.packets) > 0 {
+		for q.currentSize+len(pkt.Payload) > q.queueSize && len(q.packets) > 0 {
 			q.currentSize -= len(q.packets[0].Payload)
 			q.packets[0] = nil
 			q.packets = q.packets[1:]
 		}
 	}
-	if q.currentSize+len(pkt.Payload) >= q.queueSize {
+	if q.currentSize+len(pkt.Payload) > q.queueSize {
 		return
 	}
 	q.packets = append(q.packets, pkt)
@@ -50,7 +50,9 @@ func (q *RateQueue) Pop() (pkt *QueuedPacket) {
 	if !q.limiter.AllowN(time.Now(), len(q.packets[0].Payload)) {
 		return nil
 	}
-	pkt, q.packets = q.packets[0], q.packets[1:]
+	pkt = q.packets[0]
+	q.packets[0] = nil
+	q.packets = q.packets[1:]
 	q.currentSize -= len(pkt.Payload)
 	return pkt
 }

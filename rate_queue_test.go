@@ -34,7 +34,7 @@ func TestRateQueueHeadDropAccounting(t *testing.T) {
 		assert.Less(t, len(q.packets), 3)
 
 		// A packet that cannot fit even into an empty queue is dropped.
-		q.Push(&QueuedPacket{Payload: make([]byte, 1_000)})
+		q.Push(&QueuedPacket{Payload: make([]byte, 1_001)})
 		assert.Equal(t, queuedSize(q), q.currentSize)
 		assert.LessOrEqual(t, q.currentSize, q.queueSize)
 
@@ -65,4 +65,36 @@ func TestRateQueueDropsPacketLargerThanBurst(t *testing.T) {
 		assert.True(t, q.Empty())
 		assert.Equal(t, 0, q.currentSize)
 	})
+}
+
+func TestRateQueueAcceptsPacketFillingQueue(t *testing.T) {
+	for _, headDrop := range []bool{false, true} {
+		q := NewRateQueue(8_000, 10_000, 1_000, headDrop)
+
+		q.Push(&QueuedPacket{Payload: make([]byte, 400)})
+		q.Push(&QueuedPacket{Payload: make([]byte, 600)})
+		assert.Len(t, q.packets, 2)
+		assert.Equal(t, 1_000, q.currentSize)
+
+		q.Push(&QueuedPacket{Payload: make([]byte, 1)})
+		assert.Len(t, q.packets, 2)
+		if headDrop {
+			assert.Equal(t, 601, q.currentSize)
+			assert.Len(t, q.packets[0].Payload, 600)
+		} else {
+			assert.Equal(t, 1_000, q.currentSize)
+			assert.Len(t, q.packets[1].Payload, 600)
+		}
+	}
+}
+
+func TestRateQueuePopClearsHead(t *testing.T) {
+	q := NewRateQueue(8_000, 10_000, 10_000, false)
+	q.Push(&QueuedPacket{Payload: make([]byte, 100)})
+	q.Push(&QueuedPacket{Payload: make([]byte, 100)})
+
+	backing := q.packets
+	assert.NotNil(t, q.Pop())
+	assert.Nil(t, backing[0])
+	assert.Len(t, q.packets, 1)
 }
