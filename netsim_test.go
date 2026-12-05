@@ -1,8 +1,11 @@
 package netsim
 
 import (
+	"fmt"
 	"net/netip"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -25,4 +28,39 @@ func TestNetSim(t *testing.T) {
 	m, err := rightConn.Read(buf)
 	assert.NoError(t, err)
 	assert.Equal(t, m, n)
+}
+
+func TestNetConcurrentSetupDuringTraffic(t *testing.T) {
+	net := NewNet([]Node{NewQueueNode(NewDelayQueue(time.Millisecond))}, []Node{})
+	defer net.Close()
+	leftNic := net.NIC(LeftLocation, netip.MustParseAddr("10.0.0.1"))
+	rightNic := net.NIC(RightLocation, netip.MustParseAddr("10.0.0.2"))
+	sender, err := leftNic.Dial("udp", "10.0.0.2:8080")
+	assert.NoError(t, err)
+
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			_, _ = sender.Write([]byte("x"))
+		}
+	})
+
+	for i := range 100 {
+		pc, err := rightNic.ListenPacket("udp", fmt.Sprintf("10.0.0.2:%d", 8080+i%2))
+		if err == nil {
+			assert.NoError(t, pc.Close())
+		}
+		pc, err = rightNic.Dial("udp", "10.0.0.1:1")
+		assert.NoError(t, err)
+		assert.NoError(t, pc.Close())
+		net.NIC(RightLocation, netip.AddrFrom4([4]byte{10, 0, 1, byte(i)}))
+	}
+	close(done)
+	wg.Wait()
 }

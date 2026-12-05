@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -17,6 +18,7 @@ const (
 )
 
 type Net struct {
+	nicsLock     sync.RWMutex
 	leftNICs     map[netip.Addr]*NIC
 	rightNICs    map[netip.Addr]*NIC
 	forwardPath  *Path
@@ -27,6 +29,7 @@ type Net struct {
 
 func NewNet(forward, backward []Node) *Net {
 	net := &Net{
+		nicsLock:     sync.RWMutex{},
 		leftNICs:     map[netip.Addr]*NIC{},
 		rightNICs:    map[netip.Addr]*NIC{},
 		forwardPath:  NewPath(forward),
@@ -34,8 +37,8 @@ func NewNet(forward, backward []Node) *Net {
 		forward:      nil,
 		backward:     nil,
 	}
-	net.forward = net.forwardPath.Connect(net.packetWriter(net.rightNICs))
-	net.backward = net.backwardPath.Connect(net.packetWriter(net.leftNICs))
+	net.forward = net.forwardPath.Connect(net.packetWriter(RightLocation))
+	net.backward = net.backwardPath.Connect(net.packetWriter(LeftLocation))
 	return net
 }
 
@@ -47,6 +50,8 @@ func (n *Net) Close() error {
 }
 
 func (n *Net) NIC(loc location, address netip.Addr) *NIC {
+	n.nicsLock.Lock()
+	defer n.nicsLock.Unlock()
 	var nic *NIC
 	switch loc {
 	case LeftLocation:
@@ -59,7 +64,7 @@ func (n *Net) NIC(loc location, address netip.Addr) *NIC {
 	return nic
 }
 
-func (n *Net) packetWriter(table map[netip.Addr]*NIC) PacketWriter {
+func (n *Net) packetWriter(loc location) PacketWriter {
 	return PacketWriterFunc(func(b []byte, a PacketInfo) (int, error) {
 		var addr netip.Addr
 		switch dst := a.Dst.(type) {
@@ -72,7 +77,16 @@ func (n *Net) packetWriter(table map[netip.Addr]*NIC) PacketWriter {
 		default:
 			return 0, fmt.Errorf("unexpected net.Addr: %#v", dst)
 		}
-		nic, ok := table[addr]
+		n.nicsLock.RLock()
+		var nic *NIC
+		var ok bool
+		switch loc {
+		case LeftLocation:
+			nic, ok = n.leftNICs[addr]
+		case RightLocation:
+			nic, ok = n.rightNICs[addr]
+		}
+		n.nicsLock.RUnlock()
 		if !ok {
 			return 0, fmt.Errorf("unreachable: unknown address: %v", addr)
 		}
