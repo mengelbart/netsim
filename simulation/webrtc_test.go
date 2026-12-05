@@ -9,6 +9,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/internal/webrtc"
+	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -55,7 +56,12 @@ func TestWebRTC(t *testing.T) {
 					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig)
 					assert.NoError(t, err)
 				})
-				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, 10*time.Second))
+				gen, err := syncodec.NewStatisticalGenerator(
+					syncodec.WithInitialTargetBitrate(1_000_000),
+					syncodec.WithSeed(1),
+				)
+				assert.NoError(t, err)
+				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second))
 				wg.Wait()
 				assert.Greater(t, stats.Packets, 0)
 				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)

@@ -2,22 +2,17 @@ package webrtc
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"net"
 	"sync"
 	"time"
 
+	"github.com/mengelbart/syncodec"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
 	"github.com/pion/transport/v5/vnet"
 	pionwebrtc "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-)
-
-const (
-	frameRate = 30
-	frameSize = 4000 // bytes
 )
 
 // vnetMu serializes vnet.NewNet, which updates a global MAC counter unsynchronized.
@@ -29,10 +24,10 @@ type ReceiverStats struct {
 	Bytes   int
 }
 
-// RunSender offers a VP8 video track over conn, sends synthetic frames for
+// RunSender offers a VP8 video track over conn, sends the frames of gen for
 // duration d once the connection is established and then closes the
 // connection.
-func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, d time.Duration) error {
+func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen syncodec.Generator, d time.Duration) error {
 	pc, mux, err := newPeerConnection(conn)
 	if err != nil {
 		return err
@@ -82,25 +77,52 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, d time.Du
 		return ctx.Err()
 	}
 
-	interval := time.Second / frameRate
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	end := time.After(d)
-	frame := make([]byte, frameSize)
-	for {
+	runCtx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	w := &trackWriter{track: track, cancel: cancel}
+	go func() {
 		select {
-		case <-ticker.C:
-			_, _ = rand.Read(frame)
-			if err := track.WriteSample(media.Sample{Data: frame, Duration: interval}); err != nil {
-				return err
-			}
-		case <-end:
-			return pc.Close()
 		case <-failed:
-			return errors.New("webrtc: connection failed")
-		case <-ctx.Done():
-			return ctx.Err()
+			cancel()
+		case <-runCtx.Done():
 		}
+	}()
+	if err := syncodec.NewDriver(gen, w).Run(runCtx); err != nil {
+		return err
+	}
+	if w.err != nil {
+		return w.err
+	}
+	select {
+	case <-failed:
+		return errors.New("webrtc: connection failed")
+	default:
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return pc.Close()
+}
+
+// trackWriter writes syncodec frames as zero-filled samples to a track and
+// calls cancel on the first write error.
+type trackWriter struct {
+	track  *pionwebrtc.TrackLocalStaticSample
+	cancel context.CancelFunc
+	buf    []byte
+	err    error
+}
+
+func (w *trackWriter) WriteFrame(f syncodec.Frame) {
+	if w.err != nil {
+		return
+	}
+	if cap(w.buf) < f.Size {
+		w.buf = make([]byte, f.Size)
+	}
+	if err := w.track.WriteSample(media.Sample{Data: w.buf[:f.Size], Duration: f.Duration}); err != nil {
+		w.err = err
+		w.cancel()
 	}
 }
 

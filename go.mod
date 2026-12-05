@@ -1,8 +1,9 @@
 module github.com/mengelbart/netsim
 
-go 1.26.0
+go 1.27
 
 require (
+	github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911
 	github.com/pion/ice/v4 v4.4.9
 	github.com/pion/interceptor v0.1.51
 	github.com/pion/transport/v5 v5.1.5

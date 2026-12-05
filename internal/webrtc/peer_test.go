@@ -10,6 +10,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/syncodec"
 	pionwebrtc "github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,7 @@ func (s *testSignaler) Receive(ctx context.Context) (pionwebrtc.SessionDescripti
 func TestPeers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		owd := 20 * time.Millisecond
+		bitrate := 1_000_000
 		n := netsim.NewNet(
 			[]netsim.Node{netsim.NewQueueNode(delay.NewQueue(owd))},
 			[]netsim.Node{netsim.NewQueueNode(delay.NewQueue(owd))},
@@ -67,12 +69,14 @@ func TestPeers(t *testing.T) {
 		wg.Go(func() {
 			stats, receiverErr = RunReceiver(ctx, receiverConn, receiverSig)
 		})
-		assert.NoError(t, RunSender(ctx, senderConn, senderSig, 5*time.Second))
+		gen, err := syncodec.NewPerfectGenerator(syncodec.WithInitialTargetBitrate(bitrate))
+		require.NoError(t, err)
+		assert.NoError(t, RunSender(ctx, senderConn, senderSig, gen, 5*time.Second))
 		wg.Wait()
 
 		assert.NoError(t, receiverErr)
 		assert.Greater(t, stats.Packets, 100)
-		assert.Greater(t, stats.Bytes, 5*30*frameSize/2)
+		assert.Greater(t, stats.Bytes, 5*bitrate/8/2)
 		t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
 
 		assert.NoError(t, n.Close())
