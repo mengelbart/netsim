@@ -38,6 +38,7 @@ func pathFactoryFunc(delay time.Duration, bandwidth float64, burst, queueSize in
 }
 
 func TestQUIC(t *testing.T) {
+	t.Setenv("QLOGDIR", t.TempDir())
 	bw := float64(1_250_000) // bit/s
 	owd := 20 * time.Millisecond
 	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
@@ -47,22 +48,22 @@ func TestQUIC(t *testing.T) {
 		backward pathFactory
 	}{
 		{
-			name:     "1",
+			name:     "bdp=1,headDrop=false",
 			forward:  pathFactoryFunc(owd, bw, 5000, bdp, false),
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
 		},
 		{
-			name:     "1",
+			name:     "bdp=10,headDrop=false",
 			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 		},
 		{
-			name:     "1",
+			name:     "bdp=1,headDrop=true",
 			forward:  pathFactoryFunc(owd, bw, 5000, bdp, true),
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, true),
 		},
 		{
-			name:     "1",
+			name:     "bdp=10,headDrop=true",
 			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, true),
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, true),
 		},
@@ -74,7 +75,6 @@ func TestQUIC(t *testing.T) {
 				defer cancel()
 
 				net := netsim.NewNet(tc.forward(), tc.backward())
-				// net := netsim.NewNet([]netsim.Node{}, []netsim.Node{})
 
 				left := net.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1"))
 				leftConn, err := left.ListenPacket("udp", "10.0.0.1:8080")
@@ -155,7 +155,7 @@ func TestQUIC(t *testing.T) {
 
 				cancel()
 				wg.Wait()
-				net.Close()
+				assert.NoError(t, net.Close())
 				synctest.Wait()
 			})
 		})
