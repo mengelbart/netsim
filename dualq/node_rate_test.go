@@ -33,7 +33,7 @@ func (s *sink) received() (packets, bytes int) {
 
 func TestNodeForwardsWithBurstBelowMTU(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		nd := NewRateQueue(1_000_000, 1000)
+		nd := NewNode(1_000_000, 1000)
 		s := &sink{}
 		w := nd.Link(s)
 
@@ -54,7 +54,7 @@ func TestNodeForwardsWithBurstBelowMTU(t *testing.T) {
 
 func TestNodeDropsPacketsLargerThanBurst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		nd := NewRateQueue(1_000_000, 1000)
+		nd := NewNode(1_000_000, 1000)
 		s := &sink{}
 		w := nd.Link(s)
 
@@ -77,7 +77,7 @@ func TestNodeThroughputMatchesBitrate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bitrate := 1_000_000.0
 		pktSize := 1000
-		nd := NewRateQueue(bitrate, 1200)
+		nd := NewNode(bitrate, 1200)
 		s := &sink{}
 		w := nd.Link(s)
 

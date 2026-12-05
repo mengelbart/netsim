@@ -20,41 +20,37 @@ func newInternalQueue() *internalQueue {
 	}
 }
 
-func (r *internalQueue) push(pkt *packet) {
+func (q *internalQueue) push(pkt *packet) {
 	qp := &queuePacket{
 		packet:   pkt,
 		queuedTs: time.Now(),
 	}
 
-	r.queue = append(r.queue, qp)
-	r.bytes += len(pkt.payload)
+	q.queue = append(q.queue, qp)
+	q.bytes += len(pkt.payload)
 }
 
-func (p *internalQueue) pop() *packet {
-	if len(p.queue) == 0 {
+func (q *internalQueue) pop() *packet {
+	if len(q.queue) == 0 {
 		return nil
 	}
 
-	pkt := p.queue[0]
-	p.queue[0] = nil
-	p.queue = p.queue[1:]
-	p.bytes -= len(pkt.packet.payload)
+	pkt := q.queue[0]
+	q.queue[0] = nil
+	q.queue = q.queue[1:]
+	q.bytes -= len(pkt.packet.payload)
 
 	return pkt.packet
 }
 
-func (p *internalQueue) byt() int {
-	return p.bytes
+func (q *internalQueue) len() int {
+	return len(q.queue)
 }
 
-func (p *internalQueue) len() int {
-	return len(p.queue)
-}
-
-func (p *internalQueue) time() time.Duration {
-	if len(p.queue) == 0 {
+func (q *internalQueue) time() time.Duration {
+	if len(q.queue) == 0 {
 		return 0
 	}
 
-	return time.Since(p.queue[0].queuedTs)
+	return time.Since(q.queue[0].queuedTs)
 }

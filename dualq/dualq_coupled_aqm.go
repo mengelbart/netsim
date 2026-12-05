@@ -38,7 +38,7 @@ func (nd *Node) TcLog() netsim.TcLogData {
 	}
 }
 
-func NewRateQueue(bitrate float64, burst int) netsim.Node {
+func NewNode(bitrate float64, burst int) netsim.Node {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Node{
 		ctx:       ctx,
