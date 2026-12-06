@@ -1,0 +1,145 @@
+package roq
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/mengelbart/netsim/internal/media"
+	netsimquic "github.com/mengelbart/netsim/internal/quic"
+	libroq "github.com/mengelbart/roq"
+	roqqlog "github.com/mengelbart/roq/qlog"
+	"github.com/mengelbart/syncodec"
+	"github.com/quic-go/quic-go"
+)
+
+// ratePollInterval is how often the sender updates the target bitrate.
+const ratePollInterval = 50 * time.Millisecond
+
+// RunSender dials remote over conn, sends the frames of gen as RTP over QUIC
+// datagrams for duration d and then closes the connection. The target bitrate
+// starts at the initial target bitrate of gen, follows the QUIC congestion
+// window and is bounded by the rate range of gen.
+func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
+	gen syncodec.Generator, d time.Duration, opts ...SenderOption) error {
+	cfg := newSenderConfig(opts)
+
+	tr := &quic.Transport{Conn: conn}
+	defer func() { _ = tr.Close() }()
+	c, err := tr.Dial(
+		ctx,
+		remote,
+		&tls.Config{InsecureSkipVerify: true, NextProtos: []string{alpn}},
+		&quic.Config{EnableDatagrams: true, Tracer: roqqlog.DefaultConnectionTracer},
+	)
+	if err != nil {
+		return err
+	}
+	sess, err := libroq.NewSession(libroq.NewQUICGoConnection(c), false)
+	if err != nil {
+		_ = c.CloseWithError(0, "")
+		return err
+	}
+	defer func() { _ = sess.Close() }()
+	// Closing the session unblocks a WriteFrame waiting on a full datagram queue.
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	flow, err := sess.NewSendFlow(flowID)
+	if err != nil {
+		return err
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	w := newFrameWriter(func(pkt []byte) error {
+		err := flow.WriteRTPBytes(pkt)
+		if err != nil {
+			cancel()
+		}
+		return err
+	}, rtpMTU)
+	driver := syncodec.NewDriver(gen, w)
+
+	minRate, maxRate := gen.RateRange()
+	estimator := newQUICRateEstimator(c, gen.RequestedTargetBitrate(), minRate, maxRate, cfg.headroom)
+	var poller sync.WaitGroup
+	poller.Go(func() {
+		ticker := time.NewTicker(ratePollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				bps := estimator.TargetBitrate()
+				driver.SetTargetBitrate(bps)
+				if cfg.onTargetBitrate != nil {
+					cfg.onTargetBitrate(bps)
+				}
+			case <-runCtx.Done():
+				return
+			}
+		}
+	})
+
+	err = driver.Run(runCtx)
+	cancel()
+	poller.Wait()
+	if err != nil {
+		return err
+	}
+	if err := w.Err(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return sess.Close()
+}
+
+// RunReceiver accepts one RTP over QUIC connection on conn and reads RTP
+// packets from the media flow until the connection closes or ctx is done.
+func RunReceiver(ctx context.Context, conn net.PacketConn,
+	opts ...ReceiverOption) (media.ReceiverStats, error) {
+	_ = newReceiverConfig(opts)
+	var stats media.ReceiverStats
+
+	tlsConf, err := netsimquic.GenerateTLSConfig(alpn)
+	if err != nil {
+		return stats, err
+	}
+	tr := &quic.Transport{Conn: conn}
+	defer func() { _ = tr.Close() }()
+	listener, err := tr.Listen(tlsConf, &quic.Config{EnableDatagrams: true, Tracer: roqqlog.DefaultConnectionTracer})
+	if err != nil {
+		return stats, err
+	}
+	defer func() { _ = listener.Close() }()
+	c, err := listener.Accept(ctx)
+	if err != nil {
+		return stats, err
+	}
+	sess, err := libroq.NewSession(libroq.NewQUICGoConnection(c), true)
+	if err != nil {
+		_ = c.CloseWithError(0, "")
+		return stats, err
+	}
+	defer func() { _ = sess.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	flow, err := sess.NewReceiveFlow(flowID)
+	if err != nil {
+		return stats, err
+	}
+
+	buf := make([]byte, rtpMTU)
+	for {
+		n, err := flow.Read(buf)
+		if err != nil {
+			break
+		}
+		stats.Packets++
+		stats.Bytes += n
+	}
+	return stats, ctx.Err()
+}
