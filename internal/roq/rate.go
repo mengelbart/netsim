@@ -1,0 +1,72 @@
+package roq
+
+import "github.com/quic-go/quic-go"
+
+const (
+	// payloadRatio is the RTP share of a QUIC packet carrying a 1200-byte RTP
+	// packet (about 28 bytes of short header, DATAGRAM frame, flow ID and AEAD tag).
+	payloadRatio = 0.97
+
+	// rateEWMAAlpha is the weight of the newest sample in the rate EWMA.
+	rateEWMAAlpha = 0.25
+)
+
+// RateEstimator reports the target media bitrate in bit/s.
+type RateEstimator interface {
+	TargetBitrate() int
+}
+
+// statsSource is implemented by *quic.Conn.
+type statsSource interface {
+	ConnectionStats() quic.ConnectionStats
+}
+
+// quicRateEstimator derives the target bitrate from the QUIC congestion
+// window and smoothed RTT. It is polled by the caller and not safe for
+// concurrent use.
+type quicRateEstimator struct {
+	src      statsSource
+	initial  int
+	minRate  int
+	maxRate  int
+	headroom float64
+
+	smoothed float64
+	hasRate  bool
+}
+
+func newQUICRateEstimator(src statsSource, initial, minRate, maxRate int, headroom float64) *quicRateEstimator {
+	return &quicRateEstimator{
+		src:      src,
+		initial:  initial,
+		minRate:  minRate,
+		maxRate:  maxRate,
+		headroom: headroom,
+	}
+}
+
+// TargetBitrate returns cwnd*8/srtt scaled by payloadRatio and headroom,
+// smoothed over successive calls and clamped to [min, max]. Before the first
+// RTT sample it returns the initial rate.
+func (e *quicRateEstimator) TargetBitrate() int {
+	stats := e.src.ConnectionStats()
+	if stats.SmoothedRTT <= 0 {
+		if !e.hasRate {
+			return e.initial
+		}
+		return e.clamp(e.smoothed)
+	}
+	raw := float64(stats.CongestionWindow) * 8 / stats.SmoothedRTT.Seconds()
+	target := raw * payloadRatio * e.headroom
+	if e.hasRate {
+		e.smoothed += rateEWMAAlpha * (target - e.smoothed)
+	} else {
+		e.smoothed = target
+		e.hasRate = true
+	}
+	return e.clamp(e.smoothed)
+}
+
+func (e *quicRateEstimator) clamp(rate float64) int {
+	return int(min(max(rate, float64(e.minRate)), float64(e.maxRate)))
+}
