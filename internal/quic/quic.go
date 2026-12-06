@@ -22,7 +22,7 @@ const alpn = "simtest"
 // RunServer accepts one connection and one stream on conn, discards the
 // received data until the peer cancels the stream and closes the connection.
 func RunServer(ctx context.Context, conn net.PacketConn) error {
-	tlsConf, err := generateTLSConfig()
+	tlsConf, err := GenerateTLSConfig(alpn)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,9 @@ func RunClient(ctx context.Context, conn net.PacketConn, remote net.Addr, d time
 	return nil
 }
 
-func generateTLSConfig() (*tls.Config, error) {
+// GenerateTLSConfig returns a server TLS config with a self-signed ed25519
+// certificate that offers alpn.
+func GenerateTLSConfig(alpn string) (*tls.Config, error) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err

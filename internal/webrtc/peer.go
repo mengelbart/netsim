@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	netsimmedia "github.com/mengelbart/netsim/internal/media"
 	"github.com/mengelbart/syncodec"
 	"github.com/pion/bwe/gcc"
 	"github.com/pion/ice/v4"
@@ -26,10 +27,7 @@ const pacingFactor = 1.5
 var vnetMu sync.Mutex
 
 // ReceiverStats summarizes the RTP traffic received by RunReceiver.
-type ReceiverStats struct {
-	Packets int
-	Bytes   int
-}
+type ReceiverStats = netsimmedia.ReceiverStats
 
 // SenderOption configures RunSender.
 type SenderOption func(*senderConfig)
