@@ -66,7 +66,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 			return err
 		}, rtpMTU)
 	}
-	driver := syncodec.NewDriver(gen, w)
+	driver := syncodec.NewDriver(gen, recordFrames(w, cfg.recorder))
 
 	minRate, maxRate := gen.RateRange()
 	estimator := newQUICRateEstimator(c, gen.RequestedTargetBitrate(), minRate, maxRate, cfg.headroom)
@@ -79,6 +79,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 			case <-ticker.C:
 				bps := estimator.TargetBitrate()
 				driver.SetTargetBitrate(bps)
+				cfg.recorder.TargetBitrate(time.Now(), bps)
 				if cfg.onTargetBitrate != nil {
 					cfg.onTargetBitrate(bps)
 				}
@@ -88,6 +89,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 		}
 	})
 
+	cfg.recorder.TargetBitrate(time.Now(), gen.RequestedTargetBitrate())
 	err = driver.Run(runCtx)
 	cancel()
 	poller.Wait()
@@ -107,7 +109,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 // packets from the media flow until the connection closes or ctx is done.
 func RunReceiver(ctx context.Context, conn net.PacketConn,
 	opts ...ReceiverOption) (media.ReceiverStats, error) {
-	_ = newReceiverConfig(opts)
+	cfg := newReceiverConfig(opts)
 	var stats media.ReceiverStats
 
 	tlsConf, err := netsimquic.GenerateTLSConfig(alpn)
@@ -146,6 +148,7 @@ func RunReceiver(ctx context.Context, conn net.PacketConn,
 		}
 		stats.Packets++
 		stats.Bytes += n
+		recordPacket(cfg.recorder, buf[:n])
 	}
 	return stats, ctx.Err()
 }

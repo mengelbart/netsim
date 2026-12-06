@@ -51,9 +51,10 @@ func TestRoQ(t *testing.T) {
 						ctx := t.Context()
 						var wg sync.WaitGroup
 						var stats media.ReceiverStats
+						rec := media.NewRecorder()
 						wg.Go(func() {
 							var err error
-							stats, err = roq.RunReceiver(ctx, receiverConn)
+							stats, err = roq.RunReceiver(ctx, receiverConn, roq.WithReceiverRecorder(rec))
 							assert.NoError(t, err)
 						})
 						gen, err := syncodec.NewStatisticalGenerator(
@@ -70,10 +71,11 @@ func TestRoQ(t *testing.T) {
 							}
 						}
 						assert.NoError(t, roq.RunSender(ctx, senderConn, receiverConn.LocalAddr(), gen, 10*time.Second,
-							roq.WithTargetBitrateHandler(logTargetBitrate), roq.WithMode(mode)))
+							roq.WithTargetBitrateHandler(logTargetBitrate), roq.WithMode(mode), roq.WithRecorder(rec)))
 						wg.Wait()
 						assert.Greater(t, stats.Packets, 0)
 						t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
+						writeRecording(t, rec)
 
 						assert.NoError(t, n.Close())
 						synctest.Wait()

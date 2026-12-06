@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
+	"github.com/mengelbart/netsim/internal/media"
 	"github.com/mengelbart/netsim/internal/webrtc"
 	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
@@ -59,10 +60,12 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 				ctx := t.Context()
 				var wg sync.WaitGroup
 				var stats webrtc.ReceiverStats
+				rec := media.NewRecorder()
 				wg.Go(func() {
 					var err error
 					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig,
-						webrtc.WithReceiverFeedback(fb))
+						webrtc.WithReceiverFeedback(fb),
+						webrtc.WithReceiverRecorder(rec))
 					assert.NoError(t, err)
 				})
 				gen, err := syncodec.NewStatisticalGenerator(
@@ -80,10 +83,12 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 				}
 				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second,
 					webrtc.WithFeedback(fb),
-					webrtc.WithTargetBitrateHandler(logTargetBitrate)))
+					webrtc.WithTargetBitrateHandler(logTargetBitrate),
+					webrtc.WithRecorder(rec)))
 				wg.Wait()
 				assert.Greater(t, stats.Packets, 0)
 				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
+				writeRecording(t, rec)
 
 				assert.NoError(t, n.Close())
 				synctest.Wait()

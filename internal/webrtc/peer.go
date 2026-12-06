@@ -2,6 +2,7 @@ package webrtc
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -35,6 +36,7 @@ type SenderOption func(*senderConfig)
 type senderConfig struct {
 	feedback        Feedback
 	onTargetBitrate func(bps int)
+	recorder        *netsimmedia.Recorder
 }
 
 // WithFeedback sets the congestion control feedback format. The default is
@@ -48,6 +50,7 @@ type ReceiverOption func(*receiverConfig)
 
 type receiverConfig struct {
 	feedback Feedback
+	recorder *netsimmedia.Recorder
 }
 
 // WithReceiverFeedback sets the congestion control feedback format. The
@@ -60,6 +63,16 @@ func WithReceiverFeedback(f Feedback) ReceiverOption {
 // bitrate in bit/s. f is called from a separate goroutine.
 func WithTargetBitrateHandler(f func(bps int)) SenderOption {
 	return func(c *senderConfig) { c.onTargetBitrate = f }
+}
+
+// WithRecorder sets r to record target bitrates and sent frames.
+func WithRecorder(r *netsimmedia.Recorder) SenderOption {
+	return func(c *senderConfig) { c.recorder = r }
+}
+
+// WithReceiverRecorder sets r to record received packets.
+func WithReceiverRecorder(r *netsimmedia.Recorder) ReceiverOption {
+	return func(c *receiverConfig) { c.recorder = r }
 }
 
 // RunSender offers a VP8 video track over conn, sends the frames of gen for
@@ -98,6 +111,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	onTargetBitrate := func(bps int) {
 		driver.SetTargetBitrate(bps)
 		pacer.SetRate(pc.ID(), int(pacingFactor*float64(bps)))
+		cfg.recorder.TargetBitrate(time.Now(), bps)
 		if cfg.onTargetBitrate != nil {
 			cfg.onTargetBitrate(bps)
 		}
@@ -117,7 +131,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	if err != nil {
 		return err
 	}
-	w = &trackWriter{track: track, cancel: cancel}
+	w = &trackWriter{track: track, cancel: cancel, recorder: cfg.recorder}
 	driver = syncodec.NewDriver(gen, w)
 	feedback.Go(func() { readFeedback(sender, controller, onTargetBitrate) })
 
@@ -154,6 +168,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 		case <-runCtx.Done():
 		}
 	}()
+	cfg.recorder.TargetBitrate(time.Now(), initialBitrate)
 	if err := driver.Run(runCtx); err != nil {
 		return err
 	}
@@ -171,13 +186,15 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	return pc.Close()
 }
 
-// trackWriter writes syncodec frames as zero-filled samples to a track and
-// calls cancel on the first write error.
+// trackWriter writes syncodec frames as zero-filled samples whose first 8
+// bytes carry f.Seq big-endian, if f.Size is at least 8, to a track. It
+// records each frame with recorder and calls cancel on the first write error.
 type trackWriter struct {
-	track  *pionwebrtc.TrackLocalStaticSample
-	cancel context.CancelFunc
-	buf    []byte
-	err    error
+	track    *pionwebrtc.TrackLocalStaticSample
+	cancel   context.CancelFunc
+	recorder *netsimmedia.Recorder
+	buf      []byte
+	err      error
 }
 
 func (w *trackWriter) WriteFrame(f syncodec.Frame) {
@@ -187,7 +204,14 @@ func (w *trackWriter) WriteFrame(f syncodec.Frame) {
 	if cap(w.buf) < f.Size {
 		w.buf = make([]byte, f.Size)
 	}
-	if err := w.track.WriteSample(media.Sample{Data: w.buf[:f.Size], Duration: f.Duration}); err != nil {
+	data := w.buf[:f.Size]
+	if len(data) >= 8 {
+		binary.BigEndian.PutUint64(data, f.Seq)
+	} else {
+		clear(data)
+	}
+	w.recorder.FrameSent(time.Now(), f.Seq, f.Size)
+	if err := w.track.WriteSample(media.Sample{Data: data, Duration: f.Duration}); err != nil {
 		w.err = err
 		w.cancel()
 	}
@@ -233,6 +257,7 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler, opts ..
 			stats.Packets++
 			stats.Bytes += pkt.MarshalSize()
 			mu.Unlock()
+			cfg.recorder.PacketReceived(time.Now(), pkt.Timestamp, pkt.Marker, pkt.Payload)
 		}
 	})
 

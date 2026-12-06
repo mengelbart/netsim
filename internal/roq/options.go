@@ -1,6 +1,10 @@
 package roq
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/mengelbart/netsim/internal/media"
+)
 
 // SenderOption configures RunSender.
 type SenderOption func(*senderConfig)
@@ -9,6 +13,7 @@ type senderConfig struct {
 	onTargetBitrate func(bps int)
 	headroom        float64
 	mode            Mode
+	recorder        *media.Recorder
 }
 
 func newSenderConfig(opts []SenderOption) senderConfig {
@@ -62,7 +67,9 @@ func WithMode(m Mode) SenderOption {
 // ReceiverOption configures RunReceiver.
 type ReceiverOption func(*receiverConfig)
 
-type receiverConfig struct{}
+type receiverConfig struct {
+	recorder *media.Recorder
+}
 
 func newReceiverConfig(opts []ReceiverOption) receiverConfig {
 	var cfg receiverConfig
@@ -70,4 +77,14 @@ func newReceiverConfig(opts []ReceiverOption) receiverConfig {
 		opt(&cfg)
 	}
 	return cfg
+}
+
+// WithRecorder sets r to record target bitrates and sent frames.
+func WithRecorder(r *media.Recorder) SenderOption {
+	return func(c *senderConfig) { c.recorder = r }
+}
+
+// WithReceiverRecorder sets r to record received packets.
+func WithReceiverRecorder(r *media.Recorder) ReceiverOption {
+	return func(c *receiverConfig) { c.recorder = r }
 }
