@@ -9,6 +9,10 @@ const (
 
 	// rateEWMAAlpha is the weight of the newest sample in the rate EWMA.
 	rateEWMAAlpha = 0.25
+
+	// defaultHeadroom keeps the media rate near the delivered rate while the
+	// sender stays cwnd-limited most of the time.
+	defaultHeadroom = 0.9
 )
 
 // RateEstimator reports the target media bitrate in bit/s.

@@ -9,7 +9,7 @@ type senderConfig struct {
 }
 
 func newSenderConfig(opts []SenderOption) senderConfig {
-	cfg := senderConfig{headroom: 1.0}
+	cfg := senderConfig{headroom: defaultHeadroom}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -23,7 +23,7 @@ func WithTargetBitrateHandler(f func(bps int)) SenderOption {
 }
 
 // WithHeadroom scales the rate derived from the congestion window by k. The
-// default is 1.0.
+// default is 0.9.
 func WithHeadroom(k float64) SenderOption {
 	return func(c *senderConfig) { c.headroom = k }
 }
