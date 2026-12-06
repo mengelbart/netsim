@@ -35,47 +35,51 @@ func TestRoQ(t *testing.T) {
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 		},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				n := netsim.NewNet(tc.forward(), tc.backward())
-				senderConn, err := n.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1")).
-					ListenPacket("udp4", "10.0.0.1:0")
-				assert.NoError(t, err)
-				receiverConn, err := n.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.2")).
-					ListenPacket("udp4", "10.0.0.2:8080")
-				assert.NoError(t, err)
+	for _, mode := range []roq.Mode{roq.ModeDatagram, roq.ModeStreamPerFrame} {
+		t.Run(mode.String(), func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						n := netsim.NewNet(tc.forward(), tc.backward())
+						senderConn, err := n.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.1")).
+							ListenPacket("udp4", "10.0.0.1:0")
+						assert.NoError(t, err)
+						receiverConn, err := n.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.2")).
+							ListenPacket("udp4", "10.0.0.2:8080")
+						assert.NoError(t, err)
 
-				ctx := t.Context()
-				var wg sync.WaitGroup
-				var stats media.ReceiverStats
-				wg.Go(func() {
-					var err error
-					stats, err = roq.RunReceiver(ctx, receiverConn)
-					assert.NoError(t, err)
+						ctx := t.Context()
+						var wg sync.WaitGroup
+						var stats media.ReceiverStats
+						wg.Go(func() {
+							var err error
+							stats, err = roq.RunReceiver(ctx, receiverConn)
+							assert.NoError(t, err)
+						})
+						gen, err := syncodec.NewStatisticalGenerator(
+							syncodec.WithInitialTargetBitrate(1_000_000),
+							syncodec.WithSeed(1),
+						)
+						assert.NoError(t, err)
+						start := time.Now()
+						var lastLog time.Time
+						logTargetBitrate := func(bps int) {
+							if now := time.Now(); now.Sub(lastLog) >= time.Second {
+								lastLog = now
+								t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
+							}
+						}
+						assert.NoError(t, roq.RunSender(ctx, senderConn, receiverConn.LocalAddr(), gen, 10*time.Second,
+							roq.WithTargetBitrateHandler(logTargetBitrate), roq.WithMode(mode)))
+						wg.Wait()
+						assert.Greater(t, stats.Packets, 0)
+						t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
+
+						assert.NoError(t, n.Close())
+						synctest.Wait()
+					})
 				})
-				gen, err := syncodec.NewStatisticalGenerator(
-					syncodec.WithInitialTargetBitrate(1_000_000),
-					syncodec.WithSeed(1),
-				)
-				assert.NoError(t, err)
-				start := time.Now()
-				var lastLog time.Time
-				logTargetBitrate := func(bps int) {
-					if now := time.Now(); now.Sub(lastLog) >= time.Second {
-						lastLog = now
-						t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
-					}
-				}
-				assert.NoError(t, roq.RunSender(ctx, senderConn, receiverConn.LocalAddr(), gen, 10*time.Second,
-					roq.WithTargetBitrateHandler(logTargetBitrate)))
-				wg.Wait()
-				assert.Greater(t, stats.Packets, 0)
-				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
-
-				assert.NoError(t, n.Close())
-				synctest.Wait()
-			})
+			}
 		})
 	}
 }

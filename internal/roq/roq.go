@@ -19,9 +19,10 @@ import (
 const ratePollInterval = 50 * time.Millisecond
 
 // RunSender dials remote over conn, sends the frames of gen as RTP over QUIC
-// datagrams for duration d and then closes the connection. The target bitrate
+// for duration d and then closes the connection. The target bitrate
 // starts at the initial target bitrate of gen, follows the QUIC congestion
-// window and is bounded by the rate range of gen.
+// window and is bounded by the rate range of gen. WithMode selects datagrams
+// or one stream per frame.
 func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 	gen syncodec.Generator, d time.Duration, opts ...SenderOption) error {
 	cfg := newSenderConfig(opts)
@@ -53,13 +54,18 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 
 	runCtx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	w := newFrameWriter(func(pkt []byte) error {
-		err := flow.WriteRTPBytes(pkt)
-		if err != nil {
-			cancel()
-		}
-		return err
-	}, rtpMTU)
+	var w *frameWriter
+	if cfg.mode == ModeStreamPerFrame {
+		w = newStreamFrameWriter(runCtx, flow, rtpMTU, cancel)
+	} else {
+		w = newFrameWriter(func(pkt []byte) error {
+			err := flow.WriteRTPBytes(pkt)
+			if err != nil {
+				cancel()
+			}
+			return err
+		}, rtpMTU)
+	}
 	driver := syncodec.NewDriver(gen, w)
 
 	minRate, maxRate := gen.RateRange()

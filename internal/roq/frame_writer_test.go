@@ -80,3 +80,30 @@ func TestFrameWriterError(t *testing.T) {
 	assert.ErrorIs(t, w.Err(), errWrite)
 	assert.Equal(t, 1, calls)
 }
+
+func TestFrameWriterFrameHooks(t *testing.T) {
+	var events []string
+	w := newFrameWriter(func([]byte) error {
+		events = append(events, "write")
+		return nil
+	}, rtpMTU)
+	w.beginFrame = func() error {
+		events = append(events, "begin")
+		return nil
+	}
+	w.endFrame = func() error {
+		events = append(events, "end")
+		return nil
+	}
+
+	w.WriteFrame(syncodec.Frame{Size: 2000, Duration: 33 * time.Millisecond})
+	require.NoError(t, w.Err())
+	assert.Equal(t, []string{"begin", "write", "write", "end"}, events)
+
+	errBegin := errors.New("begin failed")
+	w.beginFrame = func() error { return errBegin }
+	events = nil
+	w.WriteFrame(syncodec.Frame{Size: 2000, Duration: 33 * time.Millisecond})
+	assert.ErrorIs(t, w.Err(), errBegin)
+	assert.Empty(t, events)
+}

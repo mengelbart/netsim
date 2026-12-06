@@ -15,6 +15,10 @@ type frameWriter struct {
 	packetizer rtp.Packetizer
 	buf        []byte
 	err        error
+	// beginFrame and endFrame, if set, run before the first and after the
+	// last packet of each frame.
+	beginFrame func() error
+	endFrame   func() error
 }
 
 func newFrameWriter(write func(pkt []byte) error, mtu int) *frameWriter {
@@ -41,7 +45,14 @@ func (w *frameWriter) WriteFrame(f syncodec.Frame) {
 		binary.BigEndian.PutUint64(payload, f.Seq)
 	}
 	samples := uint32(f.Duration.Seconds() * clockRate)
-	for _, pkt := range w.packetizer.Packetize(payload, samples) {
+	pkts := w.packetizer.Packetize(payload, samples)
+	if w.beginFrame != nil {
+		if err := w.beginFrame(); err != nil {
+			w.err = err
+			return
+		}
+	}
+	for _, pkt := range pkts {
 		b, err := pkt.Marshal()
 		if err == nil {
 			err = w.write(b)
@@ -49,6 +60,11 @@ func (w *frameWriter) WriteFrame(f syncodec.Frame) {
 		if err != nil {
 			w.err = err
 			return
+		}
+	}
+	if w.endFrame != nil {
+		if err := w.endFrame(); err != nil {
+			w.err = err
 		}
 	}
 }
