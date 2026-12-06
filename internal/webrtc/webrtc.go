@@ -7,6 +7,16 @@ import (
 	pionwebrtc "github.com/pion/webrtc/v4"
 )
 
+// Feedback is a congestion control feedback format.
+type Feedback int
+
+const (
+	// FeedbackTWCC is transport-wide congestion control feedback.
+	FeedbackTWCC Feedback = iota
+	// FeedbackCCFB is RTP congestion control feedback (RFC 8888).
+	FeedbackCCFB
+)
+
 // Signaler exchanges session descriptions with a remote peer.
 type Signaler interface {
 	// Send delivers desc to the remote peer.

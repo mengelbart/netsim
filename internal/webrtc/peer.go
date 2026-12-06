@@ -3,6 +3,7 @@ package webrtc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -34,7 +35,27 @@ type ReceiverStats struct {
 type SenderOption func(*senderConfig)
 
 type senderConfig struct {
+	feedback        Feedback
 	onTargetBitrate func(bps int)
+}
+
+// WithFeedback sets the congestion control feedback format. The default is
+// FeedbackTWCC.
+func WithFeedback(f Feedback) SenderOption {
+	return func(c *senderConfig) { c.feedback = f }
+}
+
+// ReceiverOption configures RunReceiver.
+type ReceiverOption func(*receiverConfig)
+
+type receiverConfig struct {
+	feedback Feedback
+}
+
+// WithReceiverFeedback sets the congestion control feedback format. The
+// default is FeedbackTWCC.
+func WithReceiverFeedback(f Feedback) ReceiverOption {
+	return func(c *receiverConfig) { c.feedback = f }
 }
 
 // WithTargetBitrateHandler sets f to be called with every new GCC target
@@ -59,8 +80,8 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 		return err
 	}
 	pacer := pacing.NewInterceptor(pacing.InitialRate(int(pacingFactor * float64(initialBitrate))))
-	pc, mux, err := newPeerConnection(conn, func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
-		return configureCongestionControl(m, ir, pacer)
+	pc, mux, err := newPeerConnection(conn, cfg.feedback, func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
+		return configureCongestionControl(m, ir, pacer, cfg.feedback)
 	})
 	if err != nil {
 		return err
@@ -176,9 +197,13 @@ func (w *trackWriter) WriteFrame(f syncodec.Frame) {
 
 // RunReceiver answers an offer over conn and reads RTP from incoming tracks
 // until the connection closes, fails or ctx is done.
-func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler) (ReceiverStats, error) {
+func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler, opts ...ReceiverOption) (ReceiverStats, error) {
+	var cfg receiverConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	var stats ReceiverStats
-	pc, mux, err := newPeerConnection(conn, nil)
+	pc, mux, err := newPeerConnection(conn, cfg.feedback, nil)
 	if err != nil {
 		return stats, err
 	}
@@ -247,11 +272,12 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler) (Receiv
 }
 
 // newPeerConnection creates a PeerConnection whose only ICE candidate is the
-// host candidate of conn. It registers RTCP report and TWCC feedback
+// host candidate of conn. It registers RTCP report and fb feedback
 // interceptors but no NACK interceptors. If configure is not nil, it registers
 // interceptors before these.
 func newPeerConnection(
 	conn net.PacketConn,
+	fb Feedback,
 	configure func(*pionwebrtc.MediaEngine, *interceptor.Registry) error,
 ) (*pionwebrtc.PeerConnection, *ice.UDPMuxDefault, error) {
 	m := &pionwebrtc.MediaEngine{}
@@ -267,8 +293,17 @@ func newPeerConnection(
 	if err := pionwebrtc.ConfigureRTCPReports(ir); err != nil {
 		return nil, nil, err
 	}
-	if err := pionwebrtc.ConfigureTWCCSender(m, ir); err != nil {
-		return nil, nil, err
+	switch fb {
+	case FeedbackTWCC:
+		if err := pionwebrtc.ConfigureTWCCSender(m, ir); err != nil {
+			return nil, nil, err
+		}
+	case FeedbackCCFB:
+		if err := pionwebrtc.ConfigureCongestionControlFeedback(m, ir); err != nil {
+			return nil, nil, err
+		}
+	default:
+		return nil, nil, fmt.Errorf("webrtc: unknown feedback %d", fb)
 	}
 
 	// A virtual net without router avoids interface enumeration and real sockets.
@@ -331,19 +366,22 @@ func watchState(pc *pionwebrtc.PeerConnection) (connected, done <-chan struct{})
 }
 
 // configureCongestionControl registers the sender side interceptors for GCC:
-// feedback aggregation, pacing and TWCC sequence numbers, in wire-to-track
-// order.
-func configureCongestionControl(m *pionwebrtc.MediaEngine, ir *interceptor.Registry, pacer *pacing.InterceptorFactory) error {
-	fb, err := rtpfb.NewInterceptor()
+// feedback aggregation, pacing and, for FeedbackTWCC, TWCC sequence numbers,
+// in wire-to-track order.
+func configureCongestionControl(m *pionwebrtc.MediaEngine, ir *interceptor.Registry, pacer *pacing.InterceptorFactory, fb Feedback) error {
+	rtpFB, err := rtpfb.NewInterceptor()
 	if err != nil {
 		return err
 	}
-	ir.Add(fb)
+	ir.Add(rtpFB)
 	ir.Add(pacer)
+	if fb != FeedbackTWCC {
+		return nil
+	}
 	return pionwebrtc.ConfigureTWCCHeaderExtensionSender(m, ir)
 }
 
-// readFeedback reads RTCP from sender, feeds TWCC feedback reports into
+// readFeedback reads RTCP from sender, feeds feedback reports into
 // controller and calls onTargetBitrate with each new target bitrate.
 func readFeedback(sender *pionwebrtc.RTPSender, controller *gcc.SendSideController, onTargetBitrate func(bps int)) {
 	buf := make([]byte, 1500)

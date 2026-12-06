@@ -14,6 +14,14 @@ import (
 )
 
 func TestWebRTC(t *testing.T) {
+	testWebRTC(t, webrtc.FeedbackTWCC)
+}
+
+func TestWebRTCCCFB(t *testing.T) {
+	testWebRTC(t, webrtc.FeedbackCCFB)
+}
+
+func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 	bw := float64(1_250_000) // bit/s
 	owd := 20 * time.Millisecond
 	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
@@ -53,7 +61,8 @@ func TestWebRTC(t *testing.T) {
 				var stats webrtc.ReceiverStats
 				wg.Go(func() {
 					var err error
-					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig)
+					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig,
+						webrtc.WithReceiverFeedback(fb))
 					assert.NoError(t, err)
 				})
 				gen, err := syncodec.NewStatisticalGenerator(
@@ -70,6 +79,7 @@ func TestWebRTC(t *testing.T) {
 					}
 				}
 				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second,
+					webrtc.WithFeedback(fb),
 					webrtc.WithTargetBitrateHandler(logTargetBitrate)))
 				wg.Wait()
 				assert.Greater(t, stats.Packets, 0)
