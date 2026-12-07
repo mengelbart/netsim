@@ -19,7 +19,8 @@ import (
 const ratePollInterval = 50 * time.Millisecond
 
 // RunSender dials remote over conn, sends the frames of gen as RTP over QUIC
-// for duration d and then closes the connection. The target bitrate
+// for duration d, waits for queued data to leave and then closes the
+// connection. The target bitrate
 // starts at the initial target bitrate of gen, follows the QUIC congestion
 // window and is bounded by the rate range of gen. WithMode selects datagrams
 // or one stream per frame.
@@ -99,6 +100,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 	if err := w.Err(); err != nil {
 		return err
 	}
+	drain(ctx, c, maxDrain)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
