@@ -3,7 +3,7 @@ module github.com/mengelbart/netsim
 go 1.27
 
 require (
-	github.com/mengelbart/roq v0.5.0
+	github.com/mengelbart/roq v0.5.1
 	github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911
 	github.com/pion/bwe v0.0.0-20261130141513-51d5c2d0b311
 	github.com/pion/ice/v4 v4.4.9
