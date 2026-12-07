@@ -1,5 +1,7 @@
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
+github.com/mengelbart/roq v0.5.0 h1:rmMfqje7xpqvvg2YBpZRhWcU448oCfI7WjmD4qGa2JI=
+github.com/mengelbart/roq v0.5.0/go.mod h1:s8cw8EIsd0ldLk2XrIUEsXIFJKOBERg9AxQa3lg41AU=
 github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911 h1:Ard2qKAej0C29fcKUVcfXZzslISGgUjSSq+D2tpZ+uI=
 github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911/go.mod h1:hgiTq75XXwOFJlusVaHmql9gBvxnQYStz8+whoHsh6k=
 github.com/pion/bwe v0.0.0-20261130141513-51d5c2d0b311 h1:zZwH11qgYHzLpu1rhG1UamgpRaMzCHUMZ+DKhJMYt0I=
