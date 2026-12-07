@@ -2,8 +2,11 @@ package roq
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/mengelbart/netsim/internal/media"
+	roqqlog "github.com/mengelbart/roq/qlog"
+	"github.com/quic-go/quic-go"
 )
 
 // SenderOption configures RunSender.
@@ -14,6 +17,8 @@ type senderConfig struct {
 	headroom        float64
 	mode            Mode
 	recorder        *media.Recorder
+	quicConfig      func(*quic.Config)
+	frameDeadline   time.Duration
 }
 
 func newSenderConfig(opts []SenderOption) senderConfig {
@@ -68,7 +73,8 @@ func WithMode(m Mode) SenderOption {
 type ReceiverOption func(*receiverConfig)
 
 type receiverConfig struct {
-	recorder *media.Recorder
+	recorder   *media.Recorder
+	quicConfig func(*quic.Config)
 }
 
 func newReceiverConfig(opts []ReceiverOption) receiverConfig {
@@ -87,4 +93,29 @@ func WithRecorder(r *media.Recorder) SenderOption {
 // WithReceiverRecorder sets r to record received packets.
 func WithReceiverRecorder(r *media.Recorder) ReceiverOption {
 	return func(c *receiverConfig) { c.recorder = r }
+}
+
+// WithQUICConfig sets f to modify the QUIC config of the sender.
+func WithQUICConfig(f func(*quic.Config)) SenderOption {
+	return func(c *senderConfig) { c.quicConfig = f }
+}
+
+// WithReceiverQUICConfig sets f to modify the QUIC config of the receiver.
+func WithReceiverQUICConfig(f func(*quic.Config)) ReceiverOption {
+	return func(c *receiverConfig) { c.quicConfig = f }
+}
+
+func newQUICConfig(f func(*quic.Config)) *quic.Config {
+	c := &quic.Config{EnableDatagrams: true, Tracer: roqqlog.DefaultConnectionTracer}
+	if f != nil {
+		f(c)
+	}
+	return c
+}
+
+// WithFrameDeadline resets the stream of a frame once d has passed since the
+// frame started, in ModeStreamPerFrame. Zero, the default, keeps every
+// stream until it is delivered.
+func WithFrameDeadline(d time.Duration) SenderOption {
+	return func(c *senderConfig) { c.frameDeadline = d }
 }

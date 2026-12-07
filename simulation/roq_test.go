@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"net/netip"
+	"os"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -11,33 +12,38 @@ import (
 	"github.com/mengelbart/netsim/internal/media"
 	"github.com/mengelbart/netsim/internal/roq"
 	"github.com/mengelbart/syncodec"
+	"github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/assert"
 )
 
+// frameDeadline is the age after which the stream-per-frame-deadline variant
+// resets the stream of a frame.
+const frameDeadline = 200 * time.Millisecond
+
 func TestRoQ(t *testing.T) {
-	t.Setenv("QLOGDIR", t.TempDir())
-	bw := float64(1_250_000) // bit/s
-	owd := 20 * time.Millisecond
-	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
-	cases := []struct {
-		name     string
-		forward  pathFactory
-		backward pathFactory
-	}{
-		{
-			name:     "bdp=1,headDrop=false",
-			forward:  pathFactoryFunc(owd, bw, 5000, bdp, false),
-			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
-		},
-		{
-			name:     "bdp=10,headDrop=false",
-			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
-			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
-		},
+	if os.Getenv("QLOGDIR") == "" {
+		t.Setenv("QLOGDIR", t.TempDir())
 	}
-	for _, mode := range []roq.Mode{roq.ModeDatagram, roq.ModeStreamPerFrame} {
-		t.Run(mode.String(), func(t *testing.T) {
-			for _, tc := range cases {
+	for _, cc := range congestionControllers(t) {
+		t.Run("cc="+cc, func(t *testing.T) {
+			testRoQ(t, ccConfig(t, cc))
+		})
+	}
+}
+
+func testRoQ(t *testing.T, quicConfig func(*quic.Config)) {
+	variants := []struct {
+		name string
+		opts []roq.SenderOption
+	}{
+		{"datagram", []roq.SenderOption{roq.WithMode(roq.ModeDatagram)}},
+		{"stream-per-frame", []roq.SenderOption{roq.WithMode(roq.ModeStreamPerFrame)}},
+		{"stream-per-frame-deadline", []roq.SenderOption{
+			roq.WithMode(roq.ModeStreamPerFrame), roq.WithFrameDeadline(frameDeadline)}},
+	}
+	for _, v := range variants {
+		t.Run(v.name, func(t *testing.T) {
+			for _, tc := range mediaScenarios() {
 				t.Run(tc.name, func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
 						n := netsim.NewNet(tc.forward(), tc.backward())
@@ -54,7 +60,8 @@ func TestRoQ(t *testing.T) {
 						rec := media.NewRecorder()
 						wg.Go(func() {
 							var err error
-							stats, err = roq.RunReceiver(ctx, receiverConn, roq.WithReceiverRecorder(rec))
+							stats, err = roq.RunReceiver(ctx, receiverConn,
+								roq.WithReceiverRecorder(rec), roq.WithReceiverQUICConfig(quicConfig))
 							assert.NoError(t, err)
 						})
 						gen, err := syncodec.NewStatisticalGenerator(
@@ -70,12 +77,14 @@ func TestRoQ(t *testing.T) {
 								t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
 							}
 						}
-						assert.NoError(t, roq.RunSender(ctx, senderConn, receiverConn.LocalAddr(), gen, 10*time.Second,
-							roq.WithTargetBitrateHandler(logTargetBitrate), roq.WithMode(mode), roq.WithRecorder(rec)))
+						assert.NoError(t, roq.RunSender(ctx, senderConn, receiverConn.LocalAddr(), gen, tc.duration,
+							append([]roq.SenderOption{roq.WithTargetBitrateHandler(logTargetBitrate),
+								roq.WithRecorder(rec), roq.WithQUICConfig(quicConfig)}, v.opts...)...))
 						wg.Wait()
 						assert.Greater(t, stats.Packets, 0)
 						t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
 						writeRecording(t, rec)
+						writeLink(t, tc)
 
 						assert.NoError(t, n.Close())
 						synctest.Wait()

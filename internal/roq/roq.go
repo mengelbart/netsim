@@ -10,7 +10,6 @@ import (
 	"github.com/mengelbart/netsim/internal/media"
 	netsimquic "github.com/mengelbart/netsim/internal/quic"
 	libroq "github.com/mengelbart/roq"
-	roqqlog "github.com/mengelbart/roq/qlog"
 	"github.com/mengelbart/syncodec"
 	"github.com/quic-go/quic-go"
 )
@@ -30,11 +29,12 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 
 	tr := &quic.Transport{Conn: conn}
 	defer func() { _ = tr.Close() }()
+	quicConf := newQUICConfig(cfg.quicConfig)
 	c, err := tr.Dial(
 		ctx,
 		remote,
 		&tls.Config{InsecureSkipVerify: true, NextProtos: []string{alpn}},
-		&quic.Config{EnableDatagrams: true, Tracer: roqqlog.DefaultConnectionTracer},
+		quicConf,
 	)
 	if err != nil {
 		return err
@@ -57,7 +57,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 	defer cancel()
 	var w *frameWriter
 	if cfg.mode == ModeStreamPerFrame {
-		w = newStreamFrameWriter(runCtx, flow, rtpMTU, cancel)
+		w = newStreamFrameWriter(runCtx, flow, rtpMTU, cfg.frameDeadline, cancel)
 	} else {
 		w = newFrameWriter(func(pkt []byte) error {
 			err := flow.WriteRTPBytes(pkt)
@@ -71,6 +71,7 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 
 	minRate, maxRate := gen.RateRange()
 	estimator := newQUICRateEstimator(c, gen.RequestedTargetBitrate(), minRate, maxRate, cfg.headroom)
+	estimator.fromPacingRate = usesPacingRate(quicConf)
 	var poller sync.WaitGroup
 	poller.Go(func() {
 		ticker := time.NewTicker(ratePollInterval)
@@ -120,7 +121,7 @@ func RunReceiver(ctx context.Context, conn net.PacketConn,
 	}
 	tr := &quic.Transport{Conn: conn}
 	defer func() { _ = tr.Close() }()
-	listener, err := tr.Listen(tlsConf, &quic.Config{EnableDatagrams: true, Tracer: roqqlog.DefaultConnectionTracer})
+	listener, err := tr.Listen(tlsConf, newQUICConfig(cfg.quicConfig))
 	if err != nil {
 		return stats, err
 	}

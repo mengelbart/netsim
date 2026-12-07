@@ -23,29 +23,7 @@ func TestWebRTCCCFB(t *testing.T) {
 }
 
 func testWebRTC(t *testing.T, fb webrtc.Feedback) {
-	bw := float64(1_250_000) // bit/s
-	owd := 20 * time.Millisecond
-	bdp := int(2 * bw / 8 * owd.Seconds()) // bytes
-	cases := []struct {
-		name           string
-		forward        pathFactory
-		backward       pathFactory
-		signalingDelay time.Duration
-	}{
-		{
-			name:           "bdp=1,headDrop=false",
-			forward:        pathFactoryFunc(owd, bw, 5000, bdp, false),
-			backward:       pathFactoryFunc(owd, bw, 5000, bdp, false),
-			signalingDelay: 50 * time.Millisecond,
-		},
-		{
-			name:           "bdp=10,headDrop=false",
-			forward:        pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
-			backward:       pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
-			signalingDelay: 50 * time.Millisecond,
-		},
-	}
-	for _, tc := range cases {
+	for _, tc := range mediaScenarios() {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				n := netsim.NewNet(tc.forward(), tc.backward())
@@ -56,7 +34,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 					ListenPacket("udp4", "10.0.0.2:0")
 				assert.NoError(t, err)
 
-				senderSig, receiverSig := webrtc.NewSignalingPair(tc.signalingDelay)
+				senderSig, receiverSig := webrtc.NewSignalingPair(50 * time.Millisecond)
 				ctx := t.Context()
 				var wg sync.WaitGroup
 				var stats webrtc.ReceiverStats
@@ -81,7 +59,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 						t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
 					}
 				}
-				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, 10*time.Second,
+				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, tc.duration,
 					webrtc.WithFeedback(fb),
 					webrtc.WithTargetBitrateHandler(logTargetBitrate),
 					webrtc.WithRecorder(rec)))
@@ -89,6 +67,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 				assert.Greater(t, stats.Packets, 0)
 				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
 				writeRecording(t, rec)
+				writeLink(t, tc)
 
 				assert.NoError(t, n.Close())
 				synctest.Wait()

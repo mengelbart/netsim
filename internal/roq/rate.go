@@ -34,6 +34,9 @@ type quicRateEstimator struct {
 	minRate  int
 	maxRate  int
 	headroom float64
+	// fromPacingRate uses the congestion controller's pacing rate instead
+	// of cwnd/srtt.
+	fromPacingRate bool
 
 	smoothed float64
 	hasRate  bool
@@ -54,6 +57,9 @@ func newQUICRateEstimator(src statsSource, initial, minRate, maxRate int, headro
 // RTT sample it returns the initial rate.
 func (e *quicRateEstimator) TargetBitrate() int {
 	stats := e.src.ConnectionStats()
+	if e.fromPacingRate {
+		return e.pacingTarget(stats)
+	}
 	if stats.SmoothedRTT <= 0 {
 		if !e.hasRate {
 			return e.initial
@@ -73,4 +79,14 @@ func (e *quicRateEstimator) TargetBitrate() int {
 
 func (e *quicRateEstimator) clamp(rate float64) int {
 	return int(min(max(rate, float64(e.minRate)), float64(e.maxRate)))
+}
+
+// pacingTarget returns the pacing rate scaled by payloadRatio, clamped to
+// [min, max], or the initial rate while the pacing rate is unknown.
+func (e *quicRateEstimator) pacingTarget(stats quic.ConnectionStats) int {
+	rate := pacingRate(stats)
+	if rate == 0 {
+		return e.initial
+	}
+	return e.clamp(float64(rate) * payloadRatio)
 }
