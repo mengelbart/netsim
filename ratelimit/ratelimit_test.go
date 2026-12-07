@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -123,5 +124,37 @@ func TestQueueNode(t *testing.T) {
 		throughput := float64(bytes) / duration.Seconds()
 		assert.Greater(t, throughput, 0.9*bitrate/8)
 		assert.Less(t, throughput, 1.1*bitrate/8)
+	})
+}
+
+func TestQueueNodeSteps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		qn := netsim.NewQueueNode(NewQueue(1_000_000, 1500, 15_000, false,
+			WithSteps(Step{At: 2 * time.Second, Bitrate: 500_000})))
+		var mu sync.Mutex
+		var before, after int
+		start := time.Now()
+		w := qn.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if time.Since(start) < 2*time.Second {
+				before += len(b)
+			} else {
+				after += len(b)
+			}
+			return len(b), nil
+		}))
+
+		for time.Since(start) < 4*time.Second {
+			_, err := w.WritePacket(make([]byte, 1500), netsim.PacketInfo{})
+			assert.NoError(t, err)
+			time.Sleep(5 * time.Millisecond)
+		}
+		assert.NoError(t, qn.Close())
+
+		mu.Lock()
+		defer mu.Unlock()
+		assert.InDelta(t, 1_000_000/8, float64(before)/2, 0.1*1_000_000/8)
+		assert.InDelta(t, 500_000/8, float64(after)/2, 0.1*500_000/8)
 	})
 }

@@ -16,18 +16,48 @@ type Queue struct {
 	queueSize   int
 	currentSize int
 	headDrop    bool
+	steps       []Step
+	start       time.Time
+}
+
+// Step sets the bitrate to Bitrate bit/s once At has passed since the queue
+// was created.
+type Step struct {
+	At      time.Duration
+	Bitrate float64
+}
+
+// Option configures a Queue.
+type Option func(*Queue)
+
+// WithSteps changes the bitrate over time. steps must be sorted by At.
+func WithSteps(steps ...Step) Option {
+	return func(q *Queue) { q.steps = steps }
 }
 
 // NewQueue returns a queue sending at bitrate bit/s with a bucket of burst
 // bytes and a buffer of queueSize bytes. If headDrop is set, a full buffer
 // drops packets from the head instead of the tail.
-func NewQueue(bitrate float64, burst int, queueSize int, headDrop bool) *Queue {
-	return &Queue{
+func NewQueue(bitrate float64, burst int, queueSize int, headDrop bool, opts ...Option) *Queue {
+	q := &Queue{
 		limiter:     rate.NewLimiter(rate.Limit(bitrate/8), burst), // convert bit/s byte/s
 		packets:     []*netsim.QueuedPacket{},
 		queueSize:   queueSize,
 		currentSize: 0,
 		headDrop:    headDrop,
+		start:       time.Now(),
+	}
+	for _, opt := range opts {
+		opt(q)
+	}
+	return q
+}
+
+// applySteps sets the bitrate of all steps that are due at now.
+func (q *Queue) applySteps(now time.Time) {
+	for len(q.steps) > 0 && now.Sub(q.start) >= q.steps[0].At {
+		q.limiter.SetLimitAt(q.start.Add(q.steps[0].At), rate.Limit(q.steps[0].Bitrate/8))
+		q.steps = q.steps[1:]
 	}
 }
 
@@ -56,6 +86,7 @@ func (q *Queue) Pop() (pkt *netsim.QueuedPacket) {
 	if q.Empty() {
 		return nil
 	}
+	q.applySteps(time.Now())
 	if !q.limiter.AllowN(time.Now(), len(q.packets[0].Payload)) {
 		return nil
 	}
@@ -77,13 +108,19 @@ func (q *Queue) Next() time.Time {
 		return time.Time{}
 	}
 	now := time.Now()
+	q.applySteps(now)
 	if q.limiter.TokensAt(now) > float64(len(q.packets[0].Payload)) {
 		return now
 	}
 	res := q.limiter.ReserveN(now, len(q.packets[0].Payload))
-	delay := res.Delay()
+	next := now.Add(res.Delay())
 	res.Cancel()
-	return now.Add(delay)
+	if len(q.steps) > 0 {
+		if at := q.start.Add(q.steps[0].At); at.Before(next) {
+			return at
+		}
+	}
+	return next
 }
 
 // TcLog implements netsim.TcLogProvider.
