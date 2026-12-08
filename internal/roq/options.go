@@ -113,9 +113,10 @@ func newQUICConfig(f func(*quic.Config)) *quic.Config {
 	return c
 }
 
-// WithFrameDeadline resets the stream of a frame once d has passed since the
-// frame started, in ModeStreamPerFrame. Zero, the default, keeps every
-// stream until it is delivered.
+// WithFrameDeadline drops a frame once d has passed since it started. In
+// ModeStreamPerFrame its stream is reset. In ModeDatagram its packets that
+// have not been handed to quic-go yet are dropped, and at most a few
+// datagrams wait in quic-go. Zero, the default, sends every frame.
 func WithFrameDeadline(d time.Duration) SenderOption {
 	return func(c *senderConfig) { c.frameDeadline = d }
 }

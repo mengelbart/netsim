@@ -30,6 +30,11 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 	tr := &quic.Transport{Conn: conn}
 	defer func() { _ = tr.Close() }()
 	quicConf := newQUICConfig(cfg.quicConfig)
+	var quicQ *datagramCounter
+	if cfg.mode == ModeDatagram && cfg.frameDeadline > 0 {
+		quicQ = newDatagramCounter()
+		quicConf.Tracer = quicQ.tracer(quicConf.Tracer)
+	}
 	c, err := tr.Dial(
 		ctx,
 		remote,
@@ -55,17 +60,26 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 
 	runCtx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
+	writeDatagram := func(pkt []byte) error {
+		err := flow.WriteRTPBytes(pkt)
+		if err != nil {
+			cancel()
+		}
+		return err
+	}
 	var w *frameWriter
-	if cfg.mode == ModeStreamPerFrame {
+	var dw *datagramWriter
+	switch {
+	case cfg.mode == ModeStreamPerFrame:
 		w = newStreamFrameWriter(runCtx, flow, rtpMTU, cfg.frameDeadline, cancel)
-	} else {
-		w = newFrameWriter(func(pkt []byte) error {
-			err := flow.WriteRTPBytes(pkt)
-			if err != nil {
-				cancel()
-			}
-			return err
-		}, rtpMTU)
+	case quicQ != nil:
+		sendCtx, cancelSend := context.WithCancel(ctx)
+		defer cancelSend()
+		stopSend := context.AfterFunc(c.Context(), cancelSend)
+		defer stopSend()
+		w, dw = newDatagramFrameWriter(sendCtx, writeDatagram, rtpMTU, cfg.frameDeadline, quicQ)
+	default:
+		w = newFrameWriter(writeDatagram, rtpMTU)
 	}
 	driver := syncodec.NewDriver(gen, recordFrames(w, cfg.recorder))
 
@@ -95,6 +109,12 @@ func RunSender(ctx context.Context, conn net.PacketConn, remote net.Addr,
 	err = driver.Run(runCtx)
 	cancel()
 	poller.Wait()
+	if dw != nil {
+		dw.close()
+		if werr := dw.wait(); werr != nil && err == nil {
+			err = werr
+		}
+	}
 	if err != nil {
 		return err
 	}

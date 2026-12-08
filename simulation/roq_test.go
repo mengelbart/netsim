@@ -16,8 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// frameDeadline is the age after which the stream-per-frame-deadline variant
-// resets the stream of a frame.
+// frameDeadline is the age after which the deadline variants drop a frame.
 const frameDeadline = 200 * time.Millisecond
 
 func TestRoQ(t *testing.T) {
@@ -37,6 +36,8 @@ func testRoQ(t *testing.T, quicConfig func(*quic.Config)) {
 		opts []roq.SenderOption
 	}{
 		{"datagram", []roq.SenderOption{roq.WithMode(roq.ModeDatagram)}},
+		{"datagram-deadline", []roq.SenderOption{
+			roq.WithMode(roq.ModeDatagram), roq.WithFrameDeadline(frameDeadline)}},
 		{"stream-per-frame", []roq.SenderOption{roq.WithMode(roq.ModeStreamPerFrame)}},
 		{"stream-per-frame-deadline", []roq.SenderOption{
 			roq.WithMode(roq.ModeStreamPerFrame), roq.WithFrameDeadline(frameDeadline)}},
