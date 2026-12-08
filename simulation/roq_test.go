@@ -54,6 +54,7 @@ func testRoQ(t *testing.T, quicConfig func(*quic.Config)) {
 							ListenPacket("udp4", "10.0.0.2:8080")
 						assert.NoError(t, err)
 
+						waitCross := startCrossTraffic(t, n, tc)
 						ctx := t.Context()
 						var wg sync.WaitGroup
 						var stats media.ReceiverStats
@@ -81,6 +82,7 @@ func testRoQ(t *testing.T, quicConfig func(*quic.Config)) {
 							append([]roq.SenderOption{roq.WithTargetBitrateHandler(logTargetBitrate),
 								roq.WithRecorder(rec), roq.WithQUICConfig(quicConfig)}, v.opts...)...))
 						wg.Wait()
+						waitCross()
 						assert.Greater(t, stats.Packets, 0)
 						t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
 						writeRecording(t, rec)

@@ -2,14 +2,17 @@ package simulation
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/netsim/internal/quic"
 	"github.com/mengelbart/netsim/ratelimit"
 	"github.com/stretchr/testify/assert"
 )
@@ -22,6 +25,14 @@ type scenario struct {
 	duration time.Duration
 	// link is the forward capacity over time, starting with the initial rate at 0.
 	link []ratelimit.Step
+	// cross is a bulk QUIC Reno flow on the forward path, if set.
+	cross *crossTraffic
+}
+
+// crossTraffic is a bulk QUIC flow that sends from start for duration.
+type crossTraffic struct {
+	start    time.Duration
+	duration time.Duration
 }
 
 func mediaScenarios() []scenario {
@@ -55,6 +66,63 @@ func mediaScenarios() []scenario {
 			duration: 15 * time.Second,
 			link:     append([]ratelimit.Step{{Bitrate: bw}}, steps...),
 		},
+		{
+			name:     "reno,bdp=1,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
+			duration: 20 * time.Second,
+			link:     constant,
+			cross:    &crossTraffic{start: 5 * time.Second, duration: 10 * time.Second},
+		},
+		{
+			name:     "reno,bdp=10,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			duration: 20 * time.Second,
+			link:     constant,
+			cross:    &crossTraffic{start: 5 * time.Second, duration: 10 * time.Second},
+		},
+	}
+}
+
+// startCrossTraffic starts the cross traffic of s on n, if any. The returned
+// function waits for it to finish and writes <test>_cross.csv to $NETSIM_OUT
+// with columns start_s, end_s and rx_bps.
+func startCrossTraffic(t *testing.T, n *netsim.Net, s scenario) (wait func()) {
+	t.Helper()
+	if s.cross == nil {
+		return func() {}
+	}
+	client, err := n.NIC(netsim.LeftLocation, netip.MustParseAddr("10.0.0.3")).
+		ListenPacket("udp4", "10.0.0.3:0")
+	assert.NoError(t, err)
+	server, err := n.NIC(netsim.RightLocation, netip.MustParseAddr("10.0.0.4")).
+		ListenPacket("udp4", "10.0.0.4:8080")
+	assert.NoError(t, err)
+	ctx := t.Context()
+	var received int64
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var err error
+		received, err = quic.RunServer(ctx, server)
+		assert.NoError(t, err)
+	})
+	wg.Go(func() {
+		time.Sleep(s.cross.start)
+		assert.NoError(t, quic.RunClient(ctx, client, server.LocalAddr(), s.cross.duration))
+	})
+	return func() {
+		wg.Wait()
+		rate := float64(received) * 8 / s.cross.duration.Seconds()
+		t.Logf("cross traffic received %d bytes, %.0f bit/s", received, rate)
+		dir := os.Getenv("NETSIM_OUT")
+		if dir == "" {
+			return
+		}
+		end := s.cross.start + s.cross.duration
+		csv := fmt.Sprintf("start_s,end_s,rx_bps\n%f,%f,%.0f\n", s.cross.start.Seconds(), end.Seconds(), rate)
+		name := strings.ReplaceAll(t.Name(), "/", "_") + "_cross.csv"
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(csv), 0o644))
 	}
 }
 
@@ -80,7 +148,12 @@ func writeLink(t *testing.T, s scenario) {
 	for _, st := range s.link {
 		fmt.Fprintf(&b, "%f,%.0f\n", st.At.Seconds(), st.Bitrate)
 	}
-	fmt.Fprintf(&b, "%f,%.0f\n", s.duration.Seconds(), s.link[len(s.link)-1].Bitrate)
+	last := s.link[len(s.link)-1].Bitrate
+	if s.cross != nil {
+		fmt.Fprintf(&b, "%f,%.0f\n", s.cross.start.Seconds(), last)
+		fmt.Fprintf(&b, "%f,%.0f\n", (s.cross.start + s.cross.duration).Seconds(), last)
+	}
+	fmt.Fprintf(&b, "%f,%.0f\n", s.duration.Seconds(), last)
 	name := strings.ReplaceAll(t.Name(), "/", "_") + "_link.csv"
 	assert.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o644))
 }

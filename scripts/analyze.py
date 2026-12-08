@@ -6,7 +6,8 @@ Usage: scripts/analyze.py [-f FILTER] [OUT_DIR]
 For each run (<test>_bitrate.csv, <test>_frames.csv and optional
 <test>_link.csv) it prints one row for the whole run and one per link
 capacity phase: mean target and received rate, utilization of the link,
-frame delay percentiles and incomplete frames.
+frame delay percentiles and incomplete frames. Runs with cross traffic
+(<test>_cross.csv) add the mean rate of the cross flow in its phase.
 """
 
 import argparse
@@ -86,13 +87,18 @@ def main():
         frames = read(run + "_frames.csv")
         print(name)
         ph = phases(run)
+        cross = read(run + "_cross.csv") if os.path.exists(run + "_cross.csv") else []
         rows = [(f"{s:.0f}-{e:.0f}s", s, e, c) for s, e, c in ph]
         if len(ph) > 1:
             rows.insert(0, ("all", 0.0, math.inf, math.nan))
         for label, s, e, c in rows:
             m = summarise(bitrate, frames, s, e, c)
             m["phase"], m["cap"] = label, c / 1e6
-            print(" ".join(fmt.format(m[name]) for name, fmt in COLUMNS))
+            line = " ".join(fmt.format(m[name]) for name, fmt in COLUMNS)
+            for x in cross:
+                if (float(x["start_s"]), float(x["end_s"])) == (s, e):
+                    line += f"  cross {float(x['rx_bps']) / 1e6:.2f}"
+            print(line)
 
 
 if __name__ == "__main__":

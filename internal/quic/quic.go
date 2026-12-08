@@ -21,34 +21,35 @@ const alpn = "simtest"
 
 // RunServer accepts one connection and one stream on conn, discards the
 // received data until the peer cancels the stream and closes the connection.
-func RunServer(ctx context.Context, conn net.PacketConn) error {
+// It returns the number of bytes received.
+func RunServer(ctx context.Context, conn net.PacketConn) (int64, error) {
 	tlsConf, err := GenerateTLSConfig(alpn)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	tr := quicgo.Transport{Conn: conn}
 	defer func() { _ = tr.Close() }()
 	listener, err := tr.Listen(tlsConf, &quicgo.Config{Tracer: qlog.DefaultConnectionTracer})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = listener.Close() }()
 	c, err := listener.Accept(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = c.CloseWithError(0, "bye") }()
 	stream, err := c.AcceptStream(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = stream.Close() }()
-	_, err = io.Copy(io.Discard, stream)
+	n, err := io.Copy(io.Discard, stream)
 	var streamErr *quicgo.StreamError
 	if errors.As(err, &streamErr) && streamErr.Remote && streamErr.ErrorCode == 0 {
-		return nil
+		return n, nil
 	}
-	return err
+	return n, err
 }
 
 // RunClient connects to remote over conn, opens a stream and sends data for
@@ -73,7 +74,7 @@ func RunClient(ctx context.Context, conn net.PacketConn, remote net.Addr, d time
 	}
 	defer func() { _ = stream.Close() }()
 
-	buf := make([]byte, 1_500_000)
+	buf := make([]byte, 16_384)
 	end := time.Now().Add(d)
 	for time.Now().Before(end) {
 		if _, err := stream.Write(buf); err != nil {

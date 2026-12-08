@@ -35,6 +35,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 				assert.NoError(t, err)
 
 				senderSig, receiverSig := webrtc.NewSignalingPair(50 * time.Millisecond)
+				waitCross := startCrossTraffic(t, n, tc)
 				ctx := t.Context()
 				var wg sync.WaitGroup
 				var stats webrtc.ReceiverStats
@@ -64,6 +65,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 					webrtc.WithTargetBitrateHandler(logTargetBitrate),
 					webrtc.WithRecorder(rec)))
 				wg.Wait()
+				waitCross()
 				assert.Greater(t, stats.Packets, 0)
 				t.Logf("received %d packets, %d bytes", stats.Packets, stats.Bytes)
 				writeRecording(t, rec)

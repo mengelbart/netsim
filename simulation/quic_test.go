@@ -94,7 +94,8 @@ func runTransfer(t *testing.T, serverConn, clientConn net.PacketConn, remote net
 	ctx := t.Context()
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		assert.NoError(t, quic.RunServer(ctx, serverConn))
+		_, err := quic.RunServer(ctx, serverConn)
+		assert.NoError(t, err)
 	})
 	assert.NoError(t, quic.RunClient(ctx, clientConn, remote, d))
 	wg.Wait()
