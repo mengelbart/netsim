@@ -67,26 +67,31 @@ func (e *quicRateEstimator) TargetBitrate() int {
 		return e.clamp(e.smoothed)
 	}
 	raw := float64(stats.CongestionWindow) * 8 / stats.SmoothedRTT.Seconds()
-	target := raw * payloadRatio * e.headroom
-	if e.hasRate {
-		e.smoothed += rateEWMAAlpha * (target - e.smoothed)
-	} else {
-		e.smoothed = target
-		e.hasRate = true
-	}
-	return e.clamp(e.smoothed)
+	return e.clamp(e.smooth(raw * payloadRatio * e.headroom))
 }
 
 func (e *quicRateEstimator) clamp(rate float64) int {
 	return int(min(max(rate, float64(e.minRate)), float64(e.maxRate)))
 }
 
-// pacingTarget returns the pacing rate scaled by payloadRatio, clamped to
-// [min, max], or the initial rate while the pacing rate is unknown.
+// pacingTarget returns the pacing rate scaled by payloadRatio, smoothed over
+// successive calls and clamped to [min, max], or the initial rate while the
+// pacing rate is unknown.
 func (e *quicRateEstimator) pacingTarget(stats quic.ConnectionStats) int {
 	rate := pacingRate(stats)
 	if rate == 0 {
 		return e.initial
 	}
-	return e.clamp(float64(rate) * payloadRatio)
+	return e.clamp(e.smooth(float64(rate) * payloadRatio))
+}
+
+// smooth adds target to the rate EWMA and returns the new average.
+func (e *quicRateEstimator) smooth(target float64) float64 {
+	if e.hasRate {
+		e.smoothed += rateEWMAAlpha * (target - e.smoothed)
+	} else {
+		e.smoothed = target
+		e.hasRate = true
+	}
+	return e.smoothed
 }
