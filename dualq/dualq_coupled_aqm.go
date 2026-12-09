@@ -21,16 +21,29 @@ type Queue struct {
 	nextUpdate time.Time
 }
 
+// Option configures a Queue.
+type Option func(*Queue)
+
+// WithLimit sets the shared byte limit of both queues. The default is the
+// number of bytes sent in 250 ms at the link rate.
+func WithLimit(bytes int) Option {
+	return func(q *Queue) { q.aqm.limit = bytes }
+}
+
 // NewQueue returns a DualPI2 queue sending at bitrate bit/s with a token
 // bucket of burst bytes.
-func NewQueue(bitrate float64, burst int) *Queue {
+func NewQueue(bitrate float64, burst int, opts ...Option) *Queue {
 	aqm := newDualPi2(int(bitrate))
-	return &Queue{
+	q := &Queue{
 		limiter:    rate.NewLimiter(rate.Limit(bitrate/8), burst), // convert bit/s byte/s
 		linkRate:   bitrate,
 		aqm:        aqm,
 		nextUpdate: time.Now().Add(aqm.tUpdate),
 	}
+	for _, opt := range opts {
+		opt(q)
+	}
+	return q
 }
 
 // TcLog implements netsim.TcLogProvider.

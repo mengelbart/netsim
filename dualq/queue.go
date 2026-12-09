@@ -74,7 +74,7 @@ func newDualPi2(maxLinkRate int) *dualPi2 {
 }
 
 func (q *dualPi2) push(pkt *netsim.QueuedPacket) {
-	if q.lq.bytes+q.cq.bytes+mtu > q.limit {
+	if q.lq.bytes+q.cq.bytes+len(pkt.Payload) > q.limit {
 		// drop
 		return
 	}
