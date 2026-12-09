@@ -88,7 +88,7 @@ func mediaScenarios() []scenario {
 			link:     append([]ratelimit.Step{{Bitrate: bw}}, steps...),
 		},
 		{
-			name:     "reno,bdp=1,headDrop=false",
+			name:     "reno-20s,bdp=1,headDrop=false",
 			forward:  pathFactoryFunc(owd, bw, 5000, bdp, false),
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
 			duration: 20 * time.Second,
@@ -96,12 +96,28 @@ func mediaScenarios() []scenario {
 			cross:    &crossTraffic{start: 5 * time.Second, duration: 10 * time.Second},
 		},
 		{
-			name:     "reno,bdp=10,headDrop=false",
+			name:     "reno-20s,bdp=10,headDrop=false",
 			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 			duration: 20 * time.Second,
 			link:     constant,
 			cross:    &crossTraffic{start: 5 * time.Second, duration: 10 * time.Second},
+		},
+		{
+			name:     "reno-60s,bdp=2,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+			duration: 60 * time.Second,
+			link:     constant,
+			cross:    &crossTraffic{start: 20 * time.Second, duration: 20 * time.Second},
+		},
+		{
+			name:     "reno-60s,bdp=10,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			duration: 60 * time.Second,
+			link:     constant,
+			cross:    &crossTraffic{start: 20 * time.Second, duration: 20 * time.Second},
 		},
 	}
 }
