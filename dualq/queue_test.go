@@ -71,3 +71,13 @@ func TestPushDropsAboveLimit(t *testing.T) {
 		t.Fatalf("queued %v packets, want 31", q.cq.len())
 	}
 }
+
+func TestWithLimit(t *testing.T) {
+	q := NewQueue(1_000_000, 5000, WithLimit(10_000))
+	for range 100 {
+		q.Push(&netsim.QueuedPacket{Payload: make([]byte, 1000)})
+	}
+	if q.aqm.cq.len() != 10 {
+		t.Fatalf("queued %v packets, want 10", q.aqm.cq.len())
+	}
+}
