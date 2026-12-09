@@ -58,6 +58,11 @@ func TestQUIC(t *testing.T) {
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
 		},
 		{
+			name:     "bdp=2,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+		},
+		{
 			name:     "bdp=10,headDrop=false",
 			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
 			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
