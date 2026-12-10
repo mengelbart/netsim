@@ -18,11 +18,15 @@ if [ ! -d "$src" ]; then
 fi
 cd "$root"
 go mod edit -replace "github.com/quic-go/quic-go=$src" -print > "$src.mod"
-# CCA_DIR: local module dir for github.com/mengelbart/cca, the fork's own replace is ignored
-if [ -n "${CCA_DIR:-}" ]; then
-	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@v0.0.0-00010101000000-000000000000" -replace "github.com/mengelbart/cca=$CCA_DIR"
+cca_version=$(go mod edit -json "$src/go.mod" | python3 -I -c 'import json, sys; print(next((r["Version"] for r in json.load(sys.stdin).get("Require") or [] if r["Path"] == "github.com/mengelbart/cca"), ""))')
+if [ -n "$cca_version" ]; then
+	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@$cca_version"
 fi
-cp go.sum "$src.sum"
+# CCA_DIR: local module dir that replaces github.com/mengelbart/cca
+if [ -n "${CCA_DIR:-}" ]; then
+	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@${cca_version:-v0.0.0-00010101000000-000000000000}" -replace "github.com/mengelbart/cca=$CCA_DIR"
+fi
+cat go.sum "$src/go.sum" | sort -u > "$src.sum"
 rm -rf "$dst"
 mkdir -p "$dst"
 NETSIM_CC=$ccs NETSIM_OUT=$dst go test -count=1 -tags quicfork -modfile="$src.mod" ./simulation -run "$run"
