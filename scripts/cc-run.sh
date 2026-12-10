@@ -18,6 +18,10 @@ if [ ! -d "$src" ]; then
 fi
 cd "$root"
 go mod edit -replace "github.com/quic-go/quic-go=$src" -print > "$src.mod"
+# CCA_DIR: local module dir for github.com/mengelbart/cca, the fork's own replace is ignored
+if [ -n "${CCA_DIR:-}" ]; then
+	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@v0.0.0-00010101000000-000000000000" -replace "github.com/mengelbart/cca=$CCA_DIR"
+fi
 cp go.sum "$src.sum"
 rm -rf "$dst"
 mkdir -p "$dst"
