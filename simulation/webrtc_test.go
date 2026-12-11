@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"os"
+	"strconv"
 	"net/netip"
 	"sync"
 	"testing"
@@ -26,7 +27,7 @@ func TestWebRTCCCFB(t *testing.T) {
 
 // TestWebRTCCCA runs the cca controller named by NETSIM_CCA (gcc or copa) over
 // WebRTC. NETSIM_FEEDBACK is twcc (default) or ccfb, NETSIM_FB_INTERVAL the
-// receiver's feedback interval, such as 20ms.
+// receiver's feedback interval, such as 20ms. NETSIM_SEED seeds the encoder.
 func TestWebRTCCCA(t *testing.T) {
 	name := os.Getenv("NETSIM_CCA")
 	if name == "" {
@@ -41,6 +42,12 @@ func TestWebRTCCCA(t *testing.T) {
 
 func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
 	var interval time.Duration
+	seed := int64(1)
+	if v := os.Getenv("NETSIM_SEED"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		require.NoError(t, err)
+		seed = n
+	}
 	if v := os.Getenv("NETSIM_FB_INTERVAL"); v != "" {
 		d, err := time.ParseDuration(v)
 		require.NoError(t, err)
@@ -73,7 +80,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
 				})
 				gen, err := syncodec.NewStatisticalGenerator(
 					syncodec.WithInitialTargetBitrate(1_000_000),
-					syncodec.WithSeed(1),
+					syncodec.WithSeed(seed),
 				)
 				assert.NoError(t, err)
 				start := time.Now()

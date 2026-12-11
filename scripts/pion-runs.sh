@@ -5,6 +5,7 @@
 #   feedback  twcc or ccfb
 #   interval  receiver feedback interval such as 20ms, "" for pion's default
 # CCA_COMMIT selects the cca commit for all cca modules, default is go.mod's.
+# Run i uses encoder seed i.
 # Results go to out/<label>-run<i>/ and out/<label>-run<i>.txt.
 set -euo pipefail
 
@@ -41,7 +42,7 @@ for i in $(seq 1 "$n"); do
 	dst=$root/out/$label-run$i
 	rm -rf "$dst"
 	mkdir -p "$dst"
-	NETSIM_CCA=$([ "$cc" = bwe ] || echo "$cc") NETSIM_FEEDBACK=$feedback NETSIM_FB_INTERVAL=$interval NETSIM_OUT=$dst \
+	NETSIM_CCA=$([ "$cc" = bwe ] || echo "$cc") NETSIM_FEEDBACK=$feedback NETSIM_FB_INTERVAL=$interval NETSIM_SEED=$i NETSIM_OUT=$dst \
 		go test -count=1 "${mod[@]}" ./simulation -run "^$test\$/$pattern" > "$dst.log" 2>&1 || { tail -20 "$dst.log"; exit 1; }
 	python3 -I scripts/analyze.py "$dst" > "out/$label-run$i.txt"
 done
