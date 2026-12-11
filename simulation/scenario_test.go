@@ -81,6 +81,20 @@ func mediaScenarios() []scenario {
 			link:     constant,
 		},
 		{
+			name:     "60s,bdp=2,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
+			duration: 60 * time.Second,
+			link:     constant,
+		},
+		{
+			name:     "60s,bdp=10,headDrop=false",
+			forward:  pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			backward: pathFactoryFunc(owd, bw, 5000, 10*bdp, false),
+			duration: 60 * time.Second,
+			link:     constant,
+		},
+		{
 			name:     "step,bdp=1,headDrop=false",
 			forward:  steppedPathFactory(owd, bw, 5000, bdp, steps),
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
