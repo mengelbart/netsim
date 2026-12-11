@@ -9,13 +9,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mengelbart/cca"
+	ccapion "github.com/mengelbart/cca/pion"
 	netsimmedia "github.com/mengelbart/netsim/internal/media"
 	"github.com/mengelbart/syncodec"
 	"github.com/pion/bwe/gcc"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/ccfb"
 	"github.com/pion/interceptor/pkg/pacing"
 	"github.com/pion/interceptor/pkg/rtpfb"
+	"github.com/pion/interceptor/pkg/twcc"
 	"github.com/pion/transport/v5/vnet"
 	pionwebrtc "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -35,6 +39,8 @@ type SenderOption func(*senderConfig)
 
 type senderConfig struct {
 	feedback        Feedback
+	cca             string
+	tracer          cca.Tracer
 	onTargetBitrate func(bps int)
 	recorder        *netsimmedia.Recorder
 }
@@ -50,6 +56,7 @@ type ReceiverOption func(*receiverConfig)
 
 type receiverConfig struct {
 	feedback Feedback
+	interval time.Duration
 	recorder *netsimmedia.Recorder
 }
 
@@ -57,6 +64,19 @@ type receiverConfig struct {
 // default is FeedbackTWCC.
 func WithReceiverFeedback(f Feedback) ReceiverOption {
 	return func(c *receiverConfig) { c.feedback = f }
+}
+
+// WithReceiverFeedbackInterval sets the interval at which the receiver sends
+// congestion control feedback. Zero keeps pion's default.
+func WithReceiverFeedbackInterval(d time.Duration) ReceiverOption {
+	return func(c *receiverConfig) { c.interval = d }
+}
+
+// WithCCA makes the sender use the congestion controller name from the cca
+// registry instead of pion/bwe GCC. Controller events go to tracer, which may
+// be nil.
+func WithCCA(name string, tracer cca.Tracer) SenderOption {
+	return func(c *senderConfig) { c.cca, c.tracer = name, tracer }
 }
 
 // WithTargetBitrateHandler sets f to be called with every new GCC target
@@ -86,14 +106,51 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	}
 	initialBitrate := gen.RequestedTargetBitrate()
 	minBitrate, maxBitrate := gen.RateRange()
-	controller, err := gcc.NewSendSideController(initialBitrate, minBitrate, maxBitrate)
-	if err != nil {
-		return err
+	var (
+		controller *gcc.SendSideController
+		pacer      *pacing.InterceptorFactory
+		ccaCtrl    *ccapion.Controller
+		driver     *syncodec.Driver
+		pc         *pionwebrtc.PeerConnection
+		onTarget   func(bps int)
+	)
+	var configure func(*pionwebrtc.MediaEngine, *interceptor.Registry) error
+	if cfg.cca != "" {
+		newCC, err := ccapion.FromRegistry(cfg.cca)
+		if err != nil {
+			return err
+		}
+		ccaCtrl, err = ccapion.New(newCC, cca.Config{Tracer: cfg.tracer},
+			ccapion.WithTargetRateCallback(func(rate uint64) {
+				onTarget(clampRate(int(rate), minBitrate, maxBitrate))
+			}))
+		if err != nil {
+			return err
+		}
+		if r := ccaCtrl.TargetRate(); r > 0 {
+			initialBitrate = clampRate(int(r), minBitrate, maxBitrate)
+		}
+		configure = func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
+			if err := m.RegisterHeaderExtension(
+				pionwebrtc.RTPHeaderExtensionCapability{URI: ccapion.TransportCCURI}, pionwebrtc.RTPCodecTypeVideo,
+			); err != nil {
+				return err
+			}
+			ir.Add(ccaCtrl)
+			return nil
+		}
+	} else {
+		var err error
+		controller, err = gcc.NewSendSideController(initialBitrate, minBitrate, maxBitrate)
+		if err != nil {
+			return err
+		}
+		pacer = pacing.NewInterceptor(pacing.InitialRate(int(pacingFactor * float64(initialBitrate))))
+		configure = func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
+			return configureCongestionControl(m, ir, pacer, cfg.feedback)
+		}
 	}
-	pacer := pacing.NewInterceptor(pacing.InitialRate(int(pacingFactor * float64(initialBitrate))))
-	pc, mux, err := newPeerConnection(conn, cfg.feedback, func(m *pionwebrtc.MediaEngine, ir *interceptor.Registry) error {
-		return configureCongestionControl(m, ir, pacer, cfg.feedback)
-	})
+	pc, mux, err := newPeerConnection(conn, cfg.feedback, 0, configure)
 	if err != nil {
 		return err
 	}
@@ -107,10 +164,11 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	runCtx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	var w *trackWriter
-	var driver *syncodec.Driver
 	onTargetBitrate := func(bps int) {
 		driver.SetTargetBitrate(bps)
-		pacer.SetRate(pc.ID(), int(pacingFactor*float64(bps)))
+		if pacer != nil {
+			pacer.SetRate(pc.ID(), int(pacingFactor*float64(bps)))
+		}
 		cfg.recorder.TargetBitrate(time.Now(), bps)
 		if cfg.onTargetBitrate != nil {
 			cfg.onTargetBitrate(bps)
@@ -133,6 +191,8 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 	}
 	w = &trackWriter{track: track, cancel: cancel, recorder: cfg.recorder}
 	driver = syncodec.NewDriver(gen, w)
+	driver.SetTargetBitrate(initialBitrate)
+	onTarget = onTargetBitrate
 	feedback.Go(func() { readFeedback(sender, controller, onTargetBitrate) })
 
 	offer, err := pc.CreateOffer(nil)
@@ -225,7 +285,7 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler, opts ..
 		opt(&cfg)
 	}
 	var stats ReceiverStats
-	pc, mux, err := newPeerConnection(conn, cfg.feedback, nil)
+	pc, mux, err := newPeerConnection(conn, cfg.feedback, cfg.interval, nil)
 	if err != nil {
 		return stats, err
 	}
@@ -301,6 +361,7 @@ func RunReceiver(ctx context.Context, conn net.PacketConn, sig Signaler, opts ..
 func newPeerConnection(
 	conn net.PacketConn,
 	fb Feedback,
+	interval time.Duration,
 	configure func(*pionwebrtc.MediaEngine, *interceptor.Registry) error,
 ) (*pionwebrtc.PeerConnection, *ice.UDPMuxDefault, error) {
 	m := &pionwebrtc.MediaEngine{}
@@ -318,11 +379,24 @@ func newPeerConnection(
 	}
 	switch fb {
 	case FeedbackTWCC:
-		if err := pionwebrtc.ConfigureTWCCSender(m, ir); err != nil {
+		var opts []twcc.Option
+		if interval > 0 {
+			opts = append(opts, twcc.SendInterval(interval))
+		}
+		if err := pionwebrtc.ConfigureTWCCSenderWithOptions(m, ir, opts...); err != nil {
 			return nil, nil, err
 		}
 	case FeedbackCCFB:
-		if err := pionwebrtc.ConfigureCongestionControlFeedback(m, ir); err != nil {
+		var opts []ccfb.Option
+		if interval > 0 {
+			opts = append(opts, ccfb.SendInterval(interval))
+		}
+		if err := pionwebrtc.ConfigureCongestionControlFeedbackWithOptions(m, ir, opts...); err != nil {
+			return nil, nil, err
+		}
+		if err := m.RegisterHeaderExtension(
+			pionwebrtc.RTPHeaderExtensionCapability{URI: ccapion.TransportCCURI}, pionwebrtc.RTPCodecTypeVideo,
+		); err != nil {
 			return nil, nil, err
 		}
 	default:
@@ -413,6 +487,9 @@ func readFeedback(sender *pionwebrtc.RTPSender, controller *gcc.SendSideControll
 		if err != nil {
 			return
 		}
+		if controller == nil {
+			continue
+		}
 		report, ok := attr.Get(rtpfb.CCFBAttributesKey).(rtpfb.Report)
 		if !ok {
 			continue
@@ -427,3 +504,5 @@ func readFeedback(sender *pionwebrtc.RTPSender, controller *gcc.SendSideControll
 		onTargetBitrate(controller.OnFeedback(report.Arrival, report.RTT))
 	}
 }
+
+func clampRate(bps, lo, hi int) int { return min(max(bps, lo), hi) }
