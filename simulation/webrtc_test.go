@@ -1,9 +1,9 @@
 package simulation
 
 import (
+	"net/netip"
 	"os"
 	"strconv"
-	"net/netip"
 	"sync"
 	"testing"
 	"testing/synctest"
