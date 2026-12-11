@@ -3,6 +3,8 @@ module github.com/mengelbart/netsim
 go 1.27
 
 require (
+	github.com/mengelbart/cca v0.0.0-20261211211947-56603cb3b2b1
+	github.com/mengelbart/cca/pion v0.0.0-20261211211947-56603cb3b2b1
 	github.com/mengelbart/roq v0.5.1
 	github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911
 	github.com/pion/bwe v0.0.0-20261130141513-51d5c2d0b311
@@ -20,8 +22,6 @@ require (
 
 require (
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/mengelbart/cca v0.0.0-20261211204839-782faec9fd4c // indirect
-	github.com/mengelbart/cca/pion v0.0.0-20261211204839-782faec9fd4c // indirect
 	github.com/mengelbart/cca/pion/rtcpfb v0.0.0 // indirect
 	github.com/pion/datachannel v1.6.4 // indirect
 	github.com/pion/dtls/v3 v3.1.16 // indirect
@@ -39,4 +39,4 @@ require (
 	golang.org/x/crypto v0.55.0 // indirect
 )
 
-replace github.com/mengelbart/cca/pion/rtcpfb => github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261211204839-782faec9fd4c
+replace github.com/mengelbart/cca/pion/rtcpfb => github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261211211947-56603cb3b2b1
