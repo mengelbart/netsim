@@ -1,6 +1,7 @@
 package simulation
 
 import (
+	"os"
 	"net/netip"
 	"sync"
 	"testing"
@@ -12,17 +13,39 @@ import (
 	"github.com/mengelbart/netsim/internal/webrtc"
 	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWebRTC(t *testing.T) {
-	testWebRTC(t, webrtc.FeedbackTWCC)
+	testWebRTC(t, webrtc.FeedbackTWCC, "")
 }
 
 func TestWebRTCCCFB(t *testing.T) {
-	testWebRTC(t, webrtc.FeedbackCCFB)
+	testWebRTC(t, webrtc.FeedbackCCFB, "")
 }
 
-func testWebRTC(t *testing.T, fb webrtc.Feedback) {
+// TestWebRTCCCA runs the cca controller named by NETSIM_CCA (gcc or copa) over
+// WebRTC. NETSIM_FEEDBACK is twcc (default) or ccfb, NETSIM_FB_INTERVAL the
+// receiver's feedback interval, such as 20ms.
+func TestWebRTCCCA(t *testing.T) {
+	name := os.Getenv("NETSIM_CCA")
+	if name == "" {
+		t.Skip("NETSIM_CCA not set")
+	}
+	fb := webrtc.FeedbackTWCC
+	if os.Getenv("NETSIM_FEEDBACK") == "ccfb" {
+		fb = webrtc.FeedbackCCFB
+	}
+	testWebRTC(t, fb, name)
+}
+
+func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
+	var interval time.Duration
+	if v := os.Getenv("NETSIM_FB_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		require.NoError(t, err)
+		interval = d
+	}
 	for _, tc := range mediaScenarios() {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -44,6 +67,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 					var err error
 					stats, err = webrtc.RunReceiver(ctx, receiverConn, receiverSig,
 						webrtc.WithReceiverFeedback(fb),
+						webrtc.WithReceiverFeedbackInterval(interval),
 						webrtc.WithReceiverRecorder(rec))
 					assert.NoError(t, err)
 				})
@@ -60,10 +84,17 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback) {
 						t.Logf("t=%v target bitrate %d bit/s", now.Sub(start), bps)
 					}
 				}
-				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, tc.duration,
+				opts := []webrtc.SenderOption{
 					webrtc.WithFeedback(fb),
 					webrtc.WithTargetBitrateHandler(logTargetBitrate),
-					webrtc.WithRecorder(rec)))
+					webrtc.WithRecorder(rec),
+				}
+				if ccaName != "" {
+					tr := newCCATracer(t)
+					defer tr.Close()
+					opts = append(opts, webrtc.WithCCA(ccaName, tr))
+				}
+				assert.NoError(t, webrtc.RunSender(ctx, senderConn, senderSig, gen, tc.duration, opts...))
 				wg.Wait()
 				waitCross()
 				assert.Greater(t, stats.Packets, 0)
