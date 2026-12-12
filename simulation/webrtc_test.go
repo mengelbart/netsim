@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
-	"github.com/mengelbart/netsim/internal/media"
-	"github.com/mengelbart/netsim/internal/webrtc"
+	"github.com/mengelbart/netsim/simulation/internal/media"
+	"github.com/mengelbart/netsim/simulation/internal/webrtc"
 	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

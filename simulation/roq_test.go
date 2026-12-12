@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/mengelbart/netsim"
-	"github.com/mengelbart/netsim/internal/media"
-	"github.com/mengelbart/netsim/internal/roq"
+	"github.com/mengelbart/netsim/simulation/internal/media"
+	"github.com/mengelbart/netsim/simulation/internal/roq"
 	"github.com/mengelbart/syncodec"
 	"github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/assert"

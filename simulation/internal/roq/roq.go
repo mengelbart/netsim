@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mengelbart/netsim/internal/media"
-	netsimquic "github.com/mengelbart/netsim/internal/quic"
+	"github.com/mengelbart/netsim/simulation/internal/media"
+	netsimquic "github.com/mengelbart/netsim/simulation/internal/quic"
 	libroq "github.com/mengelbart/roq"
 	"github.com/mengelbart/syncodec"
 	"github.com/quic-go/quic-go"

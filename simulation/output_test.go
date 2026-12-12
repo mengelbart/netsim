@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mengelbart/netsim/internal/media"
+	"github.com/mengelbart/netsim/simulation/internal/media"
 	"github.com/stretchr/testify/assert"
 )
 

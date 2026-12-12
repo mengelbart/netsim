@@ -11,7 +11,7 @@ import (
 
 	"github.com/mengelbart/cca"
 	ccapion "github.com/mengelbart/cca/pion"
-	netsimmedia "github.com/mengelbart/netsim/internal/media"
+	netsimmedia "github.com/mengelbart/netsim/simulation/internal/media"
 	"github.com/mengelbart/syncodec"
 	"github.com/pion/bwe/gcc"
 	"github.com/pion/ice/v4"
