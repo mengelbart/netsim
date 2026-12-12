@@ -21,7 +21,7 @@ cd "$root"
 mod=()
 if [ -n "${CCA_COMMIT:-}" ] && [ "$cc" != bwe ]; then
 	ver=$(go mod download -json "github.com/mengelbart/cca@$CCA_COMMIT" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["Version"])')
-	tmp=$root/out/pion-$ver
+	tmp=$root/out/pion-$label-$ver
 	cp go.mod "$tmp.mod"
 	cp go.sum "$tmp.sum"
 	for m in cca cca/pion; do
