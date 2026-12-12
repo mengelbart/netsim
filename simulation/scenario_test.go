@@ -12,7 +12,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
-	"github.com/mengelbart/netsim/internal/quic"
+	"github.com/mengelbart/netsim/simulation/internal/quic"
 	"github.com/mengelbart/netsim/ratelimit"
 	"github.com/stretchr/testify/assert"
 )

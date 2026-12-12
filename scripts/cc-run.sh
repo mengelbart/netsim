@@ -16,7 +16,7 @@ if [ ! -d "$src" ]; then
 	mkdir -p "$src"
 	git -C "$fork" archive "$commit" | tar -x -C "$src"
 fi
-cd "$root"
+cd "$root/simulation"
 go mod edit -replace "github.com/quic-go/quic-go=$src" -print > "$src.mod"
 cca_version=$(go mod edit -json "$src/go.mod" | python3 -I -c 'import json, sys; print(next((r["Version"] for r in json.load(sys.stdin).get("Require") or [] if r["Path"] == "github.com/mengelbart/cca"), ""))')
 if [ -n "$cca_version" ]; then
@@ -29,5 +29,5 @@ fi
 cat go.sum "$src/go.sum" | sort -u > "$src.sum"
 rm -rf "$dst"
 mkdir -p "$dst"
-NETSIM_CC=$ccs NETSIM_OUT=$dst go test -count=1 -tags quicfork -modfile="$src.mod" ./simulation -run "$run"
-python3 -I scripts/analyze.py "$dst"
+NETSIM_CC=$ccs NETSIM_OUT=$dst go test -count=1 -tags quicfork -modfile="$src.mod" . -run "$run"
+python3 -I "$root/scripts/analyze.py" "$dst"

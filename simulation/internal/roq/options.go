@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mengelbart/netsim/internal/media"
+	"github.com/mengelbart/netsim/simulation/internal/media"
 	roqqlog "github.com/mengelbart/roq/qlog"
 	"github.com/quic-go/quic-go"
 )
