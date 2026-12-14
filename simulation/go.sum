@@ -1,11 +1,11 @@
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
-github.com/mengelbart/cca v0.0.0-20261211211947-56603cb3b2b1 h1:JIIde3UM9BUAwV9RHv2CMevEdHvi7mTLBJ5Jffz1YEQ=
-github.com/mengelbart/cca v0.0.0-20261211211947-56603cb3b2b1/go.mod h1:7LtIlgnaqz57ERorPgi9IRIs8IVfzAE0uCewYQOP1AU=
-github.com/mengelbart/cca/pion v0.0.0-20261211211947-56603cb3b2b1 h1:FcpHuNxqGJRZ8sTV8fkOVWP8eyer2q81oK1hXRgx0yo=
-github.com/mengelbart/cca/pion v0.0.0-20261211211947-56603cb3b2b1/go.mod h1:DtV164YpmoYk2aEK21jzGqDbGB97jpq9UP0WZdcSSFA=
-github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261211211947-56603cb3b2b1 h1:WiFIXUKiC0ahet1YmbRZPnp1nHxoePVeypSYTd7HnsM=
-github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261211211947-56603cb3b2b1/go.mod h1:zxTqzp2O/yrtr1/N0OLOS67apChd9kzP6+yduCka8FU=
+github.com/mengelbart/cca v0.0.0-20261212155633-87739702bc95 h1:l8IJEugG8JYsVHMZCgUNcTOGJPKDQwQ4Fty3bmm2Z2k=
+github.com/mengelbart/cca v0.0.0-20261212155633-87739702bc95/go.mod h1:7LtIlgnaqz57ERorPgi9IRIs8IVfzAE0uCewYQOP1AU=
+github.com/mengelbart/cca/pion v0.0.0-20261212155633-87739702bc95 h1:cxm1fSn0d8bs9gQ8Txf5kPYXH24ghNuM4icURBB1/0U=
+github.com/mengelbart/cca/pion v0.0.0-20261212155633-87739702bc95/go.mod h1:DtV164YpmoYk2aEK21jzGqDbGB97jpq9UP0WZdcSSFA=
+github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261212155633-87739702bc95 h1:JmIVjk9lxZdkj6NqKunprOcX+HJ92kzAkLLwl6DdDC8=
+github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261212155633-87739702bc95/go.mod h1:zxTqzp2O/yrtr1/N0OLOS67apChd9kzP6+yduCka8FU=
 github.com/mengelbart/roq v0.5.1 h1:qCUVcp8BToAjhdVzE1TYWKQDSuJyUrN8bV7363oO5Ko=
 github.com/mengelbart/roq v0.5.1/go.mod h1:s8cw8EIsd0ldLk2XrIUEsXIFJKOBERg9AxQa3lg41AU=
 github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911 h1:Ard2qKAej0C29fcKUVcfXZzslISGgUjSSq+D2tpZ+uI=
