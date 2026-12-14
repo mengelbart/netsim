@@ -18,13 +18,9 @@ if [ ! -d "$src" ]; then
 fi
 cd "$root/simulation"
 go mod edit -replace "github.com/quic-go/quic-go=$src" -print > "$src.mod"
-cca_version=$(go mod edit -json "$src/go.mod" | python3 -I -c 'import json, sys; print(next((r["Version"] for r in json.load(sys.stdin).get("Require") or [] if r["Path"] == "github.com/mengelbart/cca"), ""))')
-if [ -n "$cca_version" ]; then
-	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@$cca_version"
-fi
 # CCA_DIR: local module dir that replaces github.com/mengelbart/cca
 if [ -n "${CCA_DIR:-}" ]; then
-	go mod edit -modfile="$src.mod" -require "github.com/mengelbart/cca@${cca_version:-v0.0.0-00010101000000-000000000000}" -replace "github.com/mengelbart/cca=$CCA_DIR"
+	go mod edit -modfile="$src.mod" -replace "github.com/mengelbart/cca=$CCA_DIR"
 fi
 cat go.sum "$src/go.sum" | sort -u > "$src.sum"
 rm -rf "$dst"

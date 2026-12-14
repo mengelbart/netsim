@@ -3,8 +3,8 @@ module github.com/mengelbart/netsim/simulation
 go 1.27
 
 require (
-	github.com/mengelbart/cca v0.0.0-20261211211947-56603cb3b2b1
-	github.com/mengelbart/cca/pion v0.0.0-20261211211947-56603cb3b2b1
+	github.com/mengelbart/cca v0.0.0-20261212155633-87739702bc95
+	github.com/mengelbart/cca/pion v0.0.0-20261212155633-87739702bc95
 	github.com/mengelbart/netsim v0.0.0-00010101000000-000000000000
 	github.com/mengelbart/roq v0.5.1
 	github.com/mengelbart/syncodec v0.0.0-20261205152309-f29380c7e911
@@ -42,4 +42,4 @@ require (
 
 replace github.com/mengelbart/netsim => ../
 
-replace github.com/mengelbart/cca/pion/rtcpfb => github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261211211947-56603cb3b2b1
+replace github.com/mengelbart/cca/pion/rtcpfb => github.com/mengelbart/cca/pion/rtcpfb v0.0.0-20261212155633-87739702bc95
