@@ -12,6 +12,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
+	"github.com/mengelbart/netsim/loss"
 	"github.com/mengelbart/netsim/ratelimit"
 	"github.com/mengelbart/netsim/simulation/internal/quic"
 	"github.com/mengelbart/syncodec"
@@ -61,6 +62,20 @@ func mediaScenarios() []scenario {
 		{At: 60 * time.Second, Bitrate: 0.6 * staircaseBW},
 		{At: 80 * time.Second, Bitrate: staircaseBW},
 	}
+	const (
+		lossBW  = 50_000_000 // bit/s
+		lossOWD = 10 * time.Millisecond
+	)
+	lossQueue := int(2 * (lossBW / 8) * (2 * lossOWD).Seconds()) // two BDPs in bytes
+	lossBasePath := pathFactoryFunc(lossOWD, lossBW, 5000, lossQueue, false)
+	lossPath := func(chance float64) pathFactory {
+		return func() []netsim.Node {
+			// Drop after the bottleneck so lost packets still consume link capacity.
+			return append(lossBasePath(), loss.NewNode(chance))
+		}
+	}
+	lossLink := []ratelimit.Step{{Bitrate: lossBW}}
+	lossCross := &crossTraffic{start: 20 * time.Second, duration: 20 * time.Second}
 	return []scenario{
 		{
 			name:     "bdp=1,headDrop=false",
@@ -165,6 +180,22 @@ func mediaScenarios() []scenario {
 			duration: 60 * time.Second,
 			link:     constant,
 			cross:    &crossTraffic{start: 20 * time.Second, duration: 20 * time.Second},
+		},
+		{
+			name:     "loss=0.5%,bdp=2",
+			forward:  lossPath(0.005),
+			backward: lossBasePath,
+			duration: 60 * time.Second,
+			link:     lossLink,
+			cross:    lossCross,
+		},
+		{
+			name:     "loss=2%,bdp=2",
+			forward:  lossPath(0.02),
+			backward: lossBasePath,
+			duration: 60 * time.Second,
+			link:     lossLink,
+			cross:    lossCross,
 		},
 	}
 }
