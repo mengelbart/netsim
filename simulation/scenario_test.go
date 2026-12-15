@@ -12,8 +12,9 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/delay"
-	"github.com/mengelbart/netsim/simulation/internal/quic"
 	"github.com/mengelbart/netsim/ratelimit"
+	"github.com/mengelbart/netsim/simulation/internal/quic"
+	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -27,6 +28,8 @@ type scenario struct {
 	link []ratelimit.Step
 	// cross is a bulk QUIC Reno flow on the forward path, if set.
 	cross *crossTraffic
+	// encoderOptions override the default media generator settings.
+	encoderOptions []syncodec.Option
 }
 
 // crossTraffic is a bulk QUIC flow that sends from start for duration.
@@ -43,6 +46,20 @@ func mediaScenarios() []scenario {
 	steps := []ratelimit.Step{
 		{At: 5 * time.Second, Bitrate: bw / 2},
 		{At: 10 * time.Second, Bitrate: bw},
+	}
+	// RFC 8867 Sections 4.2, 4.3, and 5.1 define the staircase profile.
+	staircaseBW := float64(1_000_000) // bit/s
+	// Size the fixed byte queue for 300 ms of traffic at the reference rate.
+	staircaseQueue := int(staircaseBW / 8 * (300 * time.Millisecond).Seconds())
+	staircaseBackward := pathFactoryFunc(50*time.Millisecond, staircaseBW, 5000, staircaseQueue, false)
+	staircaseEncoder := []syncodec.Option{
+		syncodec.WithInitialTargetBitrate(150_000),
+		syncodec.WithReactionLatency(100 * time.Millisecond),
+	}
+	staircase := []ratelimit.Step{
+		{At: 40 * time.Second, Bitrate: 2.5 * staircaseBW},
+		{At: 60 * time.Second, Bitrate: 0.6 * staircaseBW},
+		{At: 80 * time.Second, Bitrate: staircaseBW},
 	}
 	return []scenario{
 		{
@@ -100,6 +117,22 @@ func mediaScenarios() []scenario {
 			backward: pathFactoryFunc(owd, bw, 5000, bdp, false),
 			duration: 15 * time.Second,
 			link:     append([]ratelimit.Step{{Bitrate: bw}}, steps...),
+		},
+		{
+			name:           "staircase,forwardOWD=50ms,queue=300ms",
+			forward:        steppedPathFactory(50*time.Millisecond, staircaseBW, 5000, staircaseQueue, staircase),
+			backward:       staircaseBackward,
+			duration:       100 * time.Second,
+			link:           append([]ratelimit.Step{{Bitrate: staircaseBW}}, staircase...),
+			encoderOptions: staircaseEncoder,
+		},
+		{
+			name:           "staircase,forwardOWD=100ms,queue=300ms",
+			forward:        steppedPathFactory(100*time.Millisecond, staircaseBW, 5000, staircaseQueue, staircase),
+			backward:       staircaseBackward,
+			duration:       100 * time.Second,
+			link:           append([]ratelimit.Step{{Bitrate: staircaseBW}}, staircase...),
+			encoderOptions: staircaseEncoder,
 		},
 		{
 			name:     "reno-20s,bdp=1,headDrop=false",
