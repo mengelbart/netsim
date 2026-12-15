@@ -78,10 +78,10 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
 						webrtc.WithReceiverRecorder(rec))
 					assert.NoError(t, err)
 				})
-				gen, err := syncodec.NewStatisticalGenerator(
+				gen, err := syncodec.NewStatisticalGenerator(append([]syncodec.Option{
 					syncodec.WithInitialTargetBitrate(1_000_000),
 					syncodec.WithSeed(seed),
-				)
+				}, tc.encoderOptions...)...)
 				assert.NoError(t, err)
 				start := time.Now()
 				var lastLog time.Time

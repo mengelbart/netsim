@@ -66,10 +66,10 @@ func testRoQ(t *testing.T, quicConfig func(*quic.Config)) {
 								roq.WithReceiverRecorder(rec), roq.WithReceiverQUICConfig(quicConfig))
 							assert.NoError(t, err)
 						})
-						gen, err := syncodec.NewStatisticalGenerator(
+						gen, err := syncodec.NewStatisticalGenerator(append([]syncodec.Option{
 							syncodec.WithInitialTargetBitrate(1_000_000),
 							syncodec.WithSeed(1),
-						)
+						}, tc.encoderOptions...)...)
 						assert.NoError(t, err)
 						start := time.Now()
 						var lastLog time.Time
