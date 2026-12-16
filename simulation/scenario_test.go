@@ -76,6 +76,8 @@ func mediaScenarios() []scenario {
 	}
 	lossLink := []ratelimit.Step{{Bitrate: lossBW}}
 	lossCross := &crossTraffic{start: 20 * time.Second, duration: 20 * time.Second}
+	shortPath := pathFactoryFunc(500*time.Microsecond, bw, 5000, 12_500, false)
+	fastPath := pathFactoryFunc(500*time.Microsecond, 10_000_000, 5000, 64_000, false)
 	return []scenario{
 		{
 			name:     "bdp=1,headDrop=false",
@@ -118,6 +120,21 @@ func mediaScenarios() []scenario {
 			backward: pathFactoryFunc(owd, bw, 5000, 2*bdp, false),
 			duration: 60 * time.Second,
 			link:     constant,
+		},
+		{
+			name:     "60s,rtt=1ms,rate=1.25Mbps",
+			forward:  shortPath,
+			backward: shortPath,
+			duration: 60 * time.Second,
+			link:     constant,
+		},
+		{
+			name:           "60s,rtt=1ms,rate=10Mbps",
+			forward:        fastPath,
+			backward:       fastPath,
+			duration:       60 * time.Second,
+			link:           []ratelimit.Step{{Bitrate: 10_000_000}},
+			encoderOptions: []syncodec.Option{syncodec.WithRateRange(150_000, 15_000_000)},
 		},
 		{
 			name:     "60s,bdp=10,headDrop=false",
