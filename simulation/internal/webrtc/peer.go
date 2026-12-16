@@ -41,6 +41,7 @@ type senderConfig struct {
 	feedback        Feedback
 	cca             string
 	tracer          cca.Tracer
+	rateSmoothing   ccapion.Option
 	onTargetBitrate func(bps int)
 	recorder        *netsimmedia.Recorder
 }
@@ -77,6 +78,11 @@ func WithReceiverFeedbackInterval(d time.Duration) ReceiverOption {
 // be nil.
 func WithCCA(name string, tracer cca.Tracer) SenderOption {
 	return func(c *senderConfig) { c.cca, c.tracer = name, tracer }
+}
+
+// WithRateSmoothing sets the cca/pion weight of a new target rate sample.
+func WithRateSmoothing(alpha float64) SenderOption {
+	return func(c *senderConfig) { c.rateSmoothing = ccapion.WithRateSmoothing(alpha) }
 }
 
 // WithTargetBitrateHandler sets f to be called with every new GCC target
@@ -120,10 +126,15 @@ func RunSender(ctx context.Context, conn net.PacketConn, sig Signaler, gen synco
 		if err != nil {
 			return err
 		}
-		ccaCtrl, err = ccapion.New(newCC, cca.Config{Tracer: cfg.tracer},
+		ccaOpts := []ccapion.Option{
 			ccapion.WithTargetRateCallback(func(rate uint64) {
 				onTarget(clampRate(int(rate), minBitrate, maxBitrate))
-			}))
+			}),
+		}
+		if cfg.rateSmoothing != nil {
+			ccaOpts = append(ccaOpts, cfg.rateSmoothing)
+		}
+		ccaCtrl, err = ccapion.New(newCC, cca.Config{Tracer: cfg.tracer}, ccaOpts...)
 		if err != nil {
 			return err
 		}

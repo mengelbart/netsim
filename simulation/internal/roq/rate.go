@@ -1,6 +1,11 @@
 package roq
 
-import "github.com/quic-go/quic-go"
+import (
+	"math"
+	"time"
+
+	"github.com/quic-go/quic-go"
+)
 
 const (
 	// payloadRatio is the RTP share of a QUIC packet carrying a 1200-byte RTP
@@ -14,6 +19,12 @@ const (
 	// sender stays cwnd-limited most of the time.
 	defaultHeadroom = 0.9
 )
+
+// RateSmoothingWeight returns the EWMA weight with the RoQ poller's half-life
+// for a positive sample interval.
+func RateSmoothingWeight(interval time.Duration) float64 {
+	return -math.Expm1(float64(interval) / float64(ratePollInterval) * math.Log1p(-rateEWMAAlpha))
+}
 
 // RateEstimator reports the target media bitrate in bit/s.
 type RateEstimator interface {

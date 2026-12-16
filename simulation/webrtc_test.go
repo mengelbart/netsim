@@ -11,6 +11,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/mengelbart/netsim/simulation/internal/media"
+	"github.com/mengelbart/netsim/simulation/internal/roq"
 	"github.com/mengelbart/netsim/simulation/internal/webrtc"
 	"github.com/mengelbart/syncodec"
 	"github.com/stretchr/testify/assert"
@@ -28,6 +29,8 @@ func TestWebRTCCCFB(t *testing.T) {
 // TestWebRTCCCA runs the cca controller named by NETSIM_CCA (gcc or copa) over
 // WebRTC. NETSIM_FEEDBACK is twcc (default) or ccfb, NETSIM_FB_INTERVAL the
 // receiver's feedback interval, such as 20ms. NETSIM_SEED seeds the encoder.
+// NETSIM_RATE_SMOOTHING overrides the cca/pion target rate EWMA weight.
+// The value match-roq selects the weight with RoQ's nominal half-life.
 func TestWebRTCCCA(t *testing.T) {
 	name := os.Getenv("NETSIM_CCA")
 	if name == "" {
@@ -52,6 +55,25 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
 		d, err := time.ParseDuration(v)
 		require.NoError(t, err)
 		interval = d
+	}
+	var senderOpts []webrtc.SenderOption
+	if ccaName != "" {
+		switch v := os.Getenv("NETSIM_RATE_SMOOTHING"); v {
+		case "match-roq":
+			if interval <= 0 {
+				// TWCC and CCFB use 100 ms by default.
+				interval = 100 * time.Millisecond
+			}
+			alpha := roq.RateSmoothingWeight(interval)
+			t.Logf("feedback interval %v, matched target rate weight %g", interval, alpha)
+			senderOpts = append(senderOpts, webrtc.WithRateSmoothing(alpha))
+		case "":
+		default:
+			alpha, err := strconv.ParseFloat(v, 64)
+			require.NoError(t, err)
+			require.True(t, alpha > 0 && alpha <= 1, "NETSIM_RATE_SMOOTHING must be in (0, 1]")
+			senderOpts = append(senderOpts, webrtc.WithRateSmoothing(alpha))
+		}
 	}
 	for _, tc := range mediaScenarios() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,6 +118,7 @@ func testWebRTC(t *testing.T, fb webrtc.Feedback, ccaName string) {
 					webrtc.WithTargetBitrateHandler(logTargetBitrate),
 					webrtc.WithRecorder(rec),
 				}
+				opts = append(opts, senderOpts...)
 				if ccaName != "" {
 					tr := newCCATracer(t)
 					defer tr.Close()
