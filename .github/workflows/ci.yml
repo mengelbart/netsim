@@ -11,28 +11,20 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        module: [., simulation]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
+          go-version-file: go.mod
       - run: go test -race ./...
-        working-directory: ${{ matrix.module }}
 
   lint:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        module: [., simulation]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
+          go-version-file: go.mod
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.16
-          working-directory: ${{ matrix.module }}
