@@ -61,3 +61,22 @@ func main() {
 
 Packets written from the left location traverse the forward path, packets
 written from the right location traverse the backward path.
+
+Use `delay.NewJitterQueue(20*time.Millisecond, 5*time.Millisecond, 42, mode)`
+to sample a one-way delay uniformly between 20 and 25 ms per packet with seed
+42. Choose `delay.FIFO` to hold packets behind earlier packets or
+`delay.Reorder` to deliver packets in due time order.
+
+To pause a bottleneck for 500 ms starting two seconds after queue creation, pass
+this option to a `ratelimit.NewQueue` initialized at 1 Mbit/s.
+
+```go
+ratelimit.WithSteps(
+	ratelimit.Step{At: 2 * time.Second, Bitrate: 0},
+	ratelimit.Step{At: 2500 * time.Millisecond, Bitrate: 1_000_000},
+)
+```
+
+During the pause, arriving packets use the queue's existing buffer limit and
+drop policy. The token bucket keeps its credit and resumes accruing tokens and
+serving queued packets at the restored bitrate.
