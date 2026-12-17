@@ -17,9 +17,9 @@ type QueuedPacket struct {
 }
 
 // Queue holds packets for a QueueNode. QueueNode calls Pop when the time
-// returned by Next has passed. Pop may return nil if no packet is ready. A
-// Queue that implements TcLogProvider provides the TcLog data of its
-// QueueNode.
+// returned by Next has passed. A zero time means there is no scheduled pop.
+// Pop may return nil if no packet is ready. A Queue that implements
+// TcLogProvider provides the TcLog data of its QueueNode.
 type Queue interface {
 	Push(*QueuedPacket)
 	Pop() *QueuedPacket
@@ -80,7 +80,9 @@ func (n *QueueNode) schedule() bool {
 	var timer <-chan time.Time
 
 	if !n.queue.Empty() {
-		timer = time.After(time.Until(n.queue.Next()))
+		if next := n.queue.Next(); !next.IsZero() {
+			timer = time.After(time.Until(next))
+		}
 	}
 
 	select {

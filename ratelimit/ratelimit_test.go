@@ -8,6 +8,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func queuedSize(q *Queue) int {
@@ -156,5 +157,77 @@ func TestQueueNodeSteps(t *testing.T) {
 		defer mu.Unlock()
 		assert.InDelta(t, 1_000_000/8, float64(before)/2, 0.1*1_000_000/8)
 		assert.InDelta(t, 500_000/8, float64(after)/2, 0.1*500_000/8)
+	})
+}
+
+func TestQueueNodeOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const bitrate = 8_000
+		const pause = 100 * time.Millisecond
+		const resume = pause + 500*time.Millisecond
+		node := netsim.NewQueueNode(NewQueue(bitrate, 200, 200, false,
+			WithSteps(Step{At: pause, Bitrate: 0}, Step{At: resume, Bitrate: bitrate})))
+		defer func() { assert.NoError(t, node.Close()) }()
+		start := time.Now()
+
+		type delivery struct {
+			id byte
+			at time.Duration
+		}
+		deliveries := make(chan delivery, 4)
+		writer := node.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
+			deliveries <- delivery{id: b[0], at: time.Since(start)}
+			return len(b), nil
+		}))
+		send := func(id byte, size int) {
+			pkt := make([]byte, size)
+			pkt[0] = id
+			_, err := writer.WritePacket(pkt, netsim.PacketInfo{})
+			require.NoError(t, err)
+		}
+
+		send(1, 200)
+		require.Equal(t, delivery{1, 0}, <-deliveries)
+		// Packet 2 earns enough credit at the start of the outage.
+		send(2, 100)
+		time.Sleep(pause)
+		send(3, 100)
+		send(4, 100)
+		synctest.Wait()
+		require.Empty(t, deliveries)
+
+		assert.Equal(t, delivery{2, resume}, <-deliveries)
+		assert.Equal(t, delivery{3, resume + 100*time.Millisecond}, <-deliveries)
+		synctest.Wait()
+		assert.Empty(t, deliveries)
+	})
+}
+
+func TestQueuePopDuringOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := NewQueue(8_000, 100, 100, false, WithSteps(Step{At: time.Second, Bitrate: 0}))
+		pkt := &netsim.QueuedPacket{Payload: make([]byte, 100)}
+		q.Push(pkt)
+		time.Sleep(time.Second)
+		assert.Nil(t, q.Pop())
+		assert.False(t, q.Empty())
+		assert.True(t, q.Next().IsZero())
+	})
+}
+
+func TestQueueNodeWithNoScheduledResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := netsim.NewQueueNode(NewQueue(0, 100, 100, false))
+		defer func() { assert.NoError(t, node.Close()) }()
+		deliveries := make(chan struct{}, 1)
+		writer := node.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
+			deliveries <- struct{}{}
+			return len(b), nil
+		}))
+		_, err := writer.WritePacket(make([]byte, 100), netsim.PacketInfo{})
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.Empty(t, deliveries)
 	})
 }

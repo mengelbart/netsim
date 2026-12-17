@@ -7,6 +7,7 @@ import (
 
 	"github.com/mengelbart/netsim"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestQueueFIFOWithEqualDue(t *testing.T) {
@@ -152,5 +153,64 @@ func TestQueueNodeSteps(t *testing.T) {
 			}
 			assert.Equal(t, want, a.received, "packet sent at %v", a.sent)
 		}
+	})
+}
+
+func TestQueueNodeJitter(t *testing.T) {
+	const base = 20 * time.Millisecond
+	const jitter = 10 * time.Millisecond
+
+	type delivery struct {
+		id byte
+		at time.Duration
+	}
+	run := func(t *testing.T, mode Mode) []delivery {
+		t.Helper()
+		var got []delivery
+		synctest.Test(t, func(t *testing.T) {
+			node := netsim.NewQueueNode(NewJitterQueue(base, jitter, 1, mode))
+			defer func() { assert.NoError(t, node.Close()) }()
+			start := time.Now()
+			deliveries := make(chan delivery, 2)
+			writer := node.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
+				deliveries <- delivery{id: b[0], at: time.Since(start)}
+				return len(b), nil
+			}))
+
+			_, err := writer.WritePacket([]byte{1}, netsim.PacketInfo{})
+			require.NoError(t, err)
+			time.Sleep(time.Millisecond)
+			_, err = writer.WritePacket([]byte{2}, netsim.PacketInfo{})
+			require.NoError(t, err)
+			got = []delivery{<-deliveries, <-deliveries}
+		})
+		return got
+	}
+
+	fifo := run(t, FIFO)
+	reordered := run(t, Reorder)
+	assert.Equal(t, reordered, run(t, Reorder))
+	assert.Equal(t, []byte{2, 1}, []byte{reordered[0].id, reordered[1].id})
+	assert.Less(t, reordered[0].at, reordered[1].at)
+	assert.GreaterOrEqual(t, reordered[0].at, base+time.Millisecond)
+	assert.LessOrEqual(t, reordered[0].at, base+jitter+time.Millisecond)
+	assert.GreaterOrEqual(t, reordered[1].at, base)
+	assert.LessOrEqual(t, reordered[1].at, base+jitter)
+	assert.Equal(t, []delivery{reordered[1], {id: 2, at: reordered[1].at}}, fifo)
+}
+
+func TestReorderQueueEqualDueTimes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := NewJitterQueue(time.Millisecond, 0, 1, Reorder)
+		packets := make([]*netsim.QueuedPacket, 4)
+		for i := range packets {
+			packets[i] = &netsim.QueuedPacket{}
+			q.Push(packets[i])
+		}
+		time.Sleep(time.Until(q.Next()))
+		for _, pkt := range packets {
+			assert.Same(t, pkt, q.Pop())
+		}
+		assert.True(t, q.Empty())
 	})
 }

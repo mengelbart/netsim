@@ -9,7 +9,9 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Queue is a token bucket rate limited FIFO queue.
+// Queue is a token bucket rate limited FIFO queue. A zero bitrate pauses
+// delivery and token accrual. The buffer and its drop policy remain active,
+// and existing token credit becomes available when the bitrate is positive.
 type Queue struct {
 	limiter     *rate.Limiter
 	packets     []*netsim.QueuedPacket
@@ -86,8 +88,9 @@ func (q *Queue) Pop() (pkt *netsim.QueuedPacket) {
 	if q.Empty() {
 		return nil
 	}
-	q.applySteps(time.Now())
-	if !q.limiter.AllowN(time.Now(), len(q.packets[0].Payload)) {
+	now := time.Now()
+	q.applySteps(now)
+	if q.limiter.Limit() == 0 || !q.limiter.AllowN(now, len(q.packets[0].Payload)) {
 		return nil
 	}
 	pkt = q.packets[0]
@@ -109,16 +112,22 @@ func (q *Queue) Next() time.Time {
 	}
 	now := time.Now()
 	q.applySteps(now)
-	if q.limiter.TokensAt(now) > float64(len(q.packets[0].Payload)) {
+
+	var nextStep time.Time
+	if len(q.steps) > 0 {
+		nextStep = q.start.Add(q.steps[0].At)
+	}
+	if q.limiter.Limit() == 0 {
+		return nextStep
+	}
+	if q.limiter.TokensAt(now) >= float64(len(q.packets[0].Payload)) {
 		return now
 	}
 	res := q.limiter.ReserveN(now, len(q.packets[0].Payload))
-	next := now.Add(res.Delay())
-	res.Cancel()
-	if len(q.steps) > 0 {
-		if at := q.start.Add(q.steps[0].At); at.Before(next) {
-			return at
-		}
+	next := now.Add(res.DelayFrom(now))
+	res.CancelAt(now)
+	if !nextStep.IsZero() && nextStep.Before(next) {
+		return nextStep
 	}
 	return next
 }
