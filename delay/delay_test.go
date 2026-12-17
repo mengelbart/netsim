@@ -47,3 +47,110 @@ func TestQueueNode(t *testing.T) {
 		assert.NoError(t, qn.Close())
 	})
 }
+
+func TestQueueStepIncrease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := NewQueue(10*time.Millisecond, WithSteps(Step{At: 5 * time.Millisecond, Delay: 50 * time.Millisecond}))
+		start := time.Now()
+		before := &netsim.QueuedPacket{}
+		q.Push(before)
+		time.Sleep(5 * time.Millisecond)
+		after := &netsim.QueuedPacket{}
+		q.Push(after)
+
+		assert.Equal(t, start.Add(10*time.Millisecond), q.Next())
+		time.Sleep(time.Until(q.Next()))
+		assert.Same(t, before, q.Pop())
+		assert.Equal(t, start.Add(55*time.Millisecond), q.Next())
+		time.Sleep(time.Until(q.Next()))
+		assert.Same(t, after, q.Pop())
+		assert.True(t, q.Empty())
+	})
+}
+
+func TestQueueStepDecrease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := NewQueue(50*time.Millisecond, WithSteps(Step{At: 5 * time.Millisecond, Delay: 10 * time.Millisecond}))
+		start := time.Now()
+		before := &netsim.QueuedPacket{}
+		q.Push(before)
+		time.Sleep(5 * time.Millisecond)
+		after := &netsim.QueuedPacket{}
+		q.Push(after)
+		time.Sleep(25 * time.Millisecond)
+		late := &netsim.QueuedPacket{}
+		q.Push(late)
+
+		// Packets pushed after the step are due before the head but wait
+		// behind it.
+		assert.Equal(t, start.Add(50*time.Millisecond), q.Next())
+		time.Sleep(time.Until(q.Next()))
+		assert.Same(t, before, q.Pop())
+		assert.Equal(t, start.Add(15*time.Millisecond), q.Next())
+		assert.Same(t, after, q.Pop())
+		assert.Equal(t, start.Add(40*time.Millisecond), q.Next())
+		assert.Same(t, late, q.Pop())
+		assert.True(t, q.Empty())
+	})
+}
+
+func TestQueueStepTcLog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := NewQueue(10*time.Millisecond, WithSteps(
+			Step{At: time.Second, Delay: 20 * time.Millisecond},
+			Step{At: 2 * time.Second, Delay: 5 * time.Millisecond},
+		))
+		assert.Equal(t, int64(10_000), q.TcLog().Delay)
+		time.Sleep(time.Second)
+		assert.Equal(t, int64(20_000), q.TcLog().Delay)
+		time.Sleep(time.Second)
+		assert.Equal(t, int64(5_000), q.TcLog().Delay)
+	})
+}
+
+func TestQueueNodeSteps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		qn := netsim.NewQueueNode(NewQueue(100*time.Millisecond, WithSteps(
+			Step{At: time.Second, Delay: 300 * time.Millisecond},
+			Step{At: 2 * time.Second, Delay: 50 * time.Millisecond},
+		)))
+		type arrival struct {
+			sent, received time.Duration
+		}
+		ch := make(chan arrival, 100)
+		start := time.Now()
+		w := qn.Link(netsim.PacketWriterFunc(func(b []byte, _ netsim.PacketInfo) (int, error) {
+			ch <- arrival{sent: time.Duration(b[0]) * 100 * time.Millisecond, received: time.Since(start)}
+			return len(b), nil
+		}))
+		for i := range 30 {
+			_, err := w.WritePacket([]byte{byte(i)}, netsim.PacketInfo{})
+			assert.NoError(t, err)
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(time.Second)
+		assert.NoError(t, qn.Close())
+		close(ch)
+
+		var got []arrival
+		for a := range ch {
+			got = append(got, a)
+		}
+		assert.Len(t, got, 30)
+		for i, a := range got {
+			assert.Equal(t, time.Duration(i)*100*time.Millisecond, a.sent, "FIFO order")
+			var want time.Duration
+			switch {
+			case a.sent < time.Second:
+				want = a.sent + 100*time.Millisecond
+			case a.sent < 2*time.Second:
+				want = a.sent + 300*time.Millisecond
+			default:
+				// Packets sent shortly after the decrease wait for the last
+				// packet sent before it (due at 2.2 s).
+				want = max(a.sent+50*time.Millisecond, 2200*time.Millisecond)
+			}
+			assert.Equal(t, want, a.received, "packet sent at %v", a.sent)
+		}
+	})
+}
