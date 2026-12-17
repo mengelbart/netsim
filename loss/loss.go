@@ -1,4 +1,4 @@
-// Package loss provides a netsim.Node that drops packets at random.
+// Package loss provides nodes that simulate independent and bursty packet loss.
 package loss
 
 import (
